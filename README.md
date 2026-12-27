@@ -26,6 +26,8 @@ Saving goes through Digital's own serializer, so a file saved in Digital Next op
 
 Digital Next uses its own settings files (`~/.digitalnext.cfg`, `~/.digitalnext-svg.cfg`), so it does not change the settings of an installed Digital.
 
+Use **Add note** on a saved circuit to place text and an optional arrow. Drag either end or enter coordinates. **Undo note** has its own history for the current view. Digital Next saves notes immediately in a separate file such as `Adder.dig.notes.json`. Keep it with the circuit and rename both together. Digital v0.31 ignores notes. They stay out of exports and simulation.
+
 ## Download
 
 Packages for macOS (Apple silicon), Windows and Linux are attached to the [releases](../../releases). A Java runtime is included.

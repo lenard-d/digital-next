@@ -105,6 +105,14 @@ jobs:
             next/dist/*.blockmap
           if-no-files-found: error
 
+      - name: Note screenshots
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: circuit-notes
+          path: next/test-results/notes-*.png
+          retention-days: 7
+
   start:
     name: Start test (${{ matrix.os }})
     needs: package

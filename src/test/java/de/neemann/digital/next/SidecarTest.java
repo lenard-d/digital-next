@@ -634,6 +634,34 @@ public class SidecarTest extends TestCase {
         f.delete();
     }
 
+    public void testNotesStayOutsideCircuitAndRespectExternalChanges() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-notes").toFile(), "example.dig");
+        int doc = call("doc.open", p("path", findAnyWithTests().getPath())).getInt("docId");
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] original = Files.readAllBytes(file.toPath());
+        JSONObject request = p("docId", doc, "file", file.getPath());
+        JSONObject before = call("test.run", request);
+        File notes = new File(file + ".notes.json");
+        assertTrue(call("notes.read", request).isNull("previous"));
+        assertFalse(notes.exists());
+        JSONArray items = new JSONArray();
+        request.put("notes", items).put("previous", JSONObject.NULL);
+        for (int i = 0; i < 32; i++) {
+            items.put(p("text", "Ä " + i, "x", -i, "y", i, "arrow", p("x", 5, "y", 7)));
+            JSONObject saved = call("notes.write", request);
+            assertTrue(items.similar(call("notes.read", request).getJSONArray("notes")));
+            assertTrue(call("notes.write", request).getBoolean("conflict"));
+            request.put("previous", saved.getString("previous"));
+        }
+        Files.writeString(notes.toPath(), "external change");
+        assertTrue(call("notes.write", request).getBoolean("conflict"));
+        assertEquals("external change", Files.readString(notes.toPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
+        JSONObject after = call("test.run", request);
+        assertEquals(before.getInt("revision"), after.getInt("revision"));
+        assertTrue(before.getJSONArray("cases").similar(after.getJSONArray("cases")));
+    }
+
     public void testStateMachine() throws Exception {
         JSONObject f = call("fsm.new", p());
         int id = f.getInt("fsmId");

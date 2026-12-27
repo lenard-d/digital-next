@@ -317,6 +317,7 @@ public final class Sidecar {
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         EditTools.register(this, handlers);
+        CircuitNotes.register(this, handlers);
     }
 
     private JSONObject renderItems(List<Movable> items) {

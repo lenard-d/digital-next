@@ -1,0 +1,77 @@
+.circuit-notes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.circuit-notes button, .note-editor {
+  pointer-events: auto;
+}
+.note-tools {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-width: calc(100% - 24px);
+}
+.note-tools [role='alert'] {
+  background: var(--bg-raised);
+  padding: var(--space-2);
+}
+.note-label, .note-tip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  cursor: grab;
+}
+.note-label {
+  background: var(--bg-raised);
+  border-left: 3px solid var(--accent);
+  max-width: 240px;
+  max-height: 120px;
+  white-space: pre-wrap;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.note-label:disabled {
+  opacity: 1;
+  pointer-events: none;
+}
+.note-tip {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  width: 24px;
+}
+.note-tip:hover {
+  outline: 1px solid var(--accent);
+}
+.note-editor {
+  margin: auto;
+  padding: 0;
+  color: var(--fg);
+  width: min(440px, 94vw);
+}
+.note-editor::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+.note-editor textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-control);
+  border: 1px solid var(--border);
+  padding: var(--space-2);
+}
+.note-editor fieldset {
+  display: flex;
+  gap: var(--space-3);
+  border: 1px solid var(--border);
+}
+.note-editor input[type='number'] {
+  width: 8em;
+  margin-left: var(--space-2);
+}

@@ -9,6 +9,7 @@ import { cancelFloating, useInsert, type Floating } from './insert'
 import type { ElementInfo, Snapshot, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
 import { t } from '../../../shared/i18n'
+import { CircuitNotes } from '../notes/CircuitNotes'
 import { dn } from '../api'
 
 /**
@@ -505,6 +506,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   useEffect(() => {
     const canvasHasFocus = (): boolean => {
       const a = document.activeElement
+      if (a?.closest('.circuit-notes')) return false
       return !modalOpen() && (!a || a === document.body || !!ref.current?.contains(a))
     }
     const down = (e: KeyboardEvent): void => {
@@ -655,6 +657,8 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
         </g>
       </svg>
       {empty && !sim && <EmptyState />}
+      {!presentation && <CircuitNotes key={JSON.stringify([doc.id, doc.snapshot.file])} docId={doc.id}
+        file={doc.snapshot.file} view={view} size={size} running={!!sim} />}
       {editValue && (
         <InputPopover
           value={editValue}
