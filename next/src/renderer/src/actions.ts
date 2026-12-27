@@ -1,9 +1,9 @@
 import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
-import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 
 function fileName(path: string | null): string {
   if (!path) return t('untitled')
