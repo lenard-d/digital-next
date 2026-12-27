@@ -1,8 +1,9 @@
 import { core, dn } from '../api'
 import { autoSaves, toast, useStore, type MachineTab } from '../store'
-import type { Fsm, Outdated, TruthTableResult } from '../protocol'
+import type { Fsm, TruthTableResult } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from '../tabEdits'
+import type { Outdated } from '../protocol'
 
 /**
  * State machines (.fsm) in their own tabs: open, edit, save and close.

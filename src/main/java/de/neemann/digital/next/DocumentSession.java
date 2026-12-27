@@ -56,13 +56,13 @@ public final class DocumentSession {
     private final UndoManager<Circuit> undo;
     private File file;
     private int version;
-    /** The version that last removed or reordered parts. */
-    private int numbering;
     private long loadedStamp;
     private long loadedSize;
     private final ArrayList<File> savedDuringSimulation = new ArrayList<>();
     /** The circuit as it was on disk when it was opened; null for a new circuit. Never modified. */
     private Circuit opened;
+    /** The version that last removed or reordered parts. */
+    private int numbering;
 
     /**
      * Creates a new document session

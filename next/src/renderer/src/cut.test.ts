@@ -8,15 +8,14 @@ vi.mock('./api', () => ({ core: vi.fn(), dn: { writeClipboard: vi.fn() } }))
 const source = {
   docId: 1, version: 1, file: null, modified: false, locked: false,
   canUndo: false, canRedo: false, canRevert: false, elements: [], wires: [],
-  numbering: 0,
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   useStore.setState(useStore.getInitialState())
   const { addDoc, setDoc } = useStore.getState()
-  addDoc({ ...source, docId: 2 })
-  addDoc(source)
+  addDoc({ numbering: 0, ...source, docId: 2 })
+  addDoc({ numbering: 0, ...source })
   setDoc(1, () => ({ selection: { elements: [0], wires: [] } }))
   setDoc(2, () => ({ selection: { elements: [1], wires: [] } }))
   vi.mocked(core).mockResolvedValueOnce({ text: 'part' }).mockResolvedValue(source)
@@ -44,7 +43,7 @@ it('cuts only the copied selection even after changing selection and tab', async
 
 it('deletes with the version of the copied selection, so the core can refuse it', async () => {
   const finish = await startCut()
-  useStore.getState().setDoc(1, () => ({ snapshot: { ...source, version: 2 } }))
+  useStore.getState().setDoc(1, () => ({ snapshot: { numbering: 0, ...source, version: 2 } }))
   await finish()
   expect(core).toHaveBeenLastCalledWith('doc.delete', expect.objectContaining({ version: 1, elements: [0] }))
 })
