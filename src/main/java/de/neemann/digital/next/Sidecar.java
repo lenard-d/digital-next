@@ -229,6 +229,9 @@ public final class Sidecar {
         });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);
+            // An earlier queued edit can change the indices before Cut reaches us.
+            if (p.has("version") && p.getInt("version") != d.getVersion())
+                return JSONObject.NULL;
             d.deleteSelection(selection(p));
             return snapshot(d);
         });
