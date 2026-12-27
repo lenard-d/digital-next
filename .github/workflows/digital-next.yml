@@ -92,6 +92,13 @@ jobs:
         run: pnpm build && xvfb-run pnpm exec playwright test
       - name: Package
         run: pnpm ${{ matrix.dist }}
+      - name: Circuit comparison screenshots
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: circuit-comparison
+          path: next/test-results/compare-*.png
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: digital-next-${{ runner.os }}

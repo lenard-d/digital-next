@@ -90,6 +90,14 @@ public final class DocumentSession {
         undo = new UndoManager<>(circuit);
     }
 
+    Circuit savedCircuit() throws IOException {
+        if (knownContent == null)
+            throw new IOException("No saved circuit");
+        Circuit saved = Circuit.loadCircuit(new ByteArrayInputStream(knownContent), shapeFactory);
+        saved.setOrigin(file);
+        return saved;
+    }
+
     private Circuit load(File source) throws IOException {
         byte[] content = Files.readAllBytes(source.toPath());
         Circuit circuit = Circuit.loadCircuit(new ByteArrayInputStream(content), shapeFactory);

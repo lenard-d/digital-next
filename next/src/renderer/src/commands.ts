@@ -1,3 +1,4 @@
+import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
 import {
   applySnapshot, edit,
@@ -51,6 +52,10 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'save': return void run(save())
     case 'saveAs': return void run(save(d, true))
     case 'autoSave': return run(setAutoSave(!st.autoSave))
+    case 'compareSaved':
+    case 'compareFile':
+      if (d && !d.sim) run(compareCircuit(d, id))
+      return
     case 'revertToOpened': return run(revertToOpened())
     case 'closeTab':
       // ⌘W on an empty window closes the window, as in other Mac apps.

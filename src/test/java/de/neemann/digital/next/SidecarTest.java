@@ -60,6 +60,25 @@ public class SidecarTest extends TestCase {
         return o;
     }
 
+    public void testComparisonReadsSavedBytesWithoutChangingHistoryOrFiles() throws Exception {
+        File file = new File(Files.createTempDirectory("compare").toFile(), "example.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject target = p("docId", doc);
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] original = Files.readAllBytes(file.toPath());
+        call("doc.insertElement", p("docId", doc, "name", "Out", "x", 100, "y", 0));
+        JSONObject other = call("doc.compare", p("docId", doc, "path", file.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
+        Files.writeString(file.toPath(), "external change");
+        JSONObject saved = call("doc.compare", target);
+        assertTrue(other.similar(saved));
+        assertEquals(1, saved.getJSONObject("before").getJSONArray("elements").length());
+        assertEquals(2, saved.getJSONObject("after").getJSONArray("elements").length());
+        assertEquals("external change", Files.readString(file.toPath()));
+        assertFalse(call("doc.undo", target).getBoolean("modified"));
+    }
+
     public void testReplacementAfterUndoNeedsSave() throws Exception {
         File file = new File(Files.createTempDirectory("dn-undo").toFile(), "a.dig");
         int doc = call("doc.new", p()).getInt("docId");

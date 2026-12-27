@@ -17,6 +17,7 @@ export function useMenuSync(): void {
       const editable = has && !sim
       const enabled: Record<string, boolean> = {
         save: has || !!m, saveAs: has || !!m, closeTab: true,
+        compareFile: editable, compareSaved: editable && !!d?.snapshot.file,
         revertToOpened: (editable && !!d?.snapshot.canRevert) || !!m?.fsm.canRevert,
         nextTab: s.tabOrder.length > (s.activeId === null ? 0 : 1), previousTab: s.tabOrder.length > (s.activeId === null ? 0 : 1),
         exportSvg: has, exportPng: has, exportPngLarge: has, exportVhdl: has, exportVerilog: has,
