@@ -72,6 +72,8 @@ type Store = {
   commandOpen: boolean
   /** Truth table sheet: of the current circuit, a new table, or with the expression field focused. */
   analysisOpen: 'circuit' | 'new' | 'expression' | 'table' | null
+  /** Number of the open sheet. Each one has its own table; see analysis/tableSheet.ts. */
+  analysisSession: number
   /** Table shown when analysisOpen is 'table', for example from a state machine or a .tru file. */
   analysisTable: (TruthTableResult & { tableId: number }) | null
   shortcutsOpen: boolean
@@ -116,6 +118,7 @@ export const useStore = create<Store>((set) => ({
   presentation: false,
   commandOpen: false,
   analysisOpen: null,
+  analysisSession: 0,
   analysisTable: null,
   shortcutsOpen: false,
   statsOpen: false,

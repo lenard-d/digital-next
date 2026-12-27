@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { core, dn } from '../api'
 import { run } from '../actions'
-import { toast, useStore, type DocState } from '../store'
-import type { KMap, Snapshot, TruthTableResult } from '../protocol'
+import { activeDoc, useStore, type DocState } from '../store'
+import type { KMap, Snapshot } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { KMapView } from './KMapView'
+import { closeTableSheet, confirmCloseTable, discardTable, editTable, endTableSession, exportTable, hideTableSheet, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
 import { CloseIcon } from '../shell/Icon'
 
 type Tab = 'table' | 'kmap'
-export type SheetMode = 'circuit' | 'new' | 'expression' | 'table'
-type Table = TruthTableResult & { tableId: number }
 
 /**
  * Truth table sheet. Shows the table of the current circuit, or a new empty table, and
  * lets the user edit the outputs: click a cell or type 0, 1 or x. Expressions and K-maps
  * follow every change. Replaces Digital's truth table, expression and synthesis windows.
  */
-export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: SheetMode }): React.JSX.Element {
-  const close = (): void => useStore.setState({ analysisOpen: null, analysisTable: null })
+export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
+  const close = (): void => run(closeTableSheet())
   const [data, setData] = useState<Table | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('table')
@@ -33,28 +32,42 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
   const exprRef = useRef<HTMLInputElement>(null)
   const tableId = data?.tableId
 
+  // The table of a circuit follows its circuit until the first edit. Then the edits are kept,
+  // for example when auto save makes a new version. Other tables are loaded once.
+  const [docId] = useState(() => (mode === 'circuit' ? activeDoc()?.id : undefined))
+  const version = useStore((s) => s.docs.find((d) => d.id === docId)?.snapshot.version)
   useEffect(() => {
+    const circuitClosed = docId !== undefined && version === undefined
+    if (circuitClosed || tableHasEdits()) return
+    let live = true
     const given = useStore.getState().analysisTable
     const load =
       mode === 'table' && given
         ? Promise.resolve(given)
-        : mode === 'circuit' && doc
-          ? core<Table>('table.fromCircuit', { docId: doc.id })
+        : docId !== undefined
+          ? core<Table>('table.fromCircuit', { docId })
           : core<Table>('table.new', { inputs: 3, outputs: 1 })
-    load.then(setData).catch((e: Error) => setError(e.message))
-    if (mode === 'expression') setTimeout(() => exprRef.current?.focus(), 0)
-  }, [doc?.id, doc?.snapshot.version, mode])
+    load
+      .then((table) => {
+        if (!live || tableHasEdits()) return discardTable(table.tableId)
+        startTableSession(table.tableId)
+        setData(table)
+        setError(null)
+      })
+      .catch((e: Error) => live && setError(e.message))
+    return () => {
+      live = false
+    }
+  }, [version])
 
-  useEffect(
-    () => () => {
-      if (tableId !== undefined) void core('table.close', { tableId })
-    },
-    [tableId],
-  )
+  useEffect(() => {
+    if (mode === 'expression') setTimeout(() => exprRef.current?.focus(), 0)
+    return endTableSession
+  }, [])
 
   const call = (method: string, params: Record<string, unknown> = {}): void =>
     run(
-      core<Table>(method, { tableId, ...params }).then((r) => {
+      editTable(method, params).then((r) => {
         setData(r)
         setError(null)
       }),
@@ -64,7 +77,7 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
     useStore.getState().addDoc(s)
     const lib = await core('lib.tree', { docId: s.docId })
     useStore.getState().setDoc(s.docId, () => ({ library: lib as DocState['library'] }))
-    close()
+    hideTableSheet()
   }
 
   const create = (circuitMode: string): void => run(core<Snapshot>('table.createCircuit', { tableId, mode: circuitMode }).then(openNewDoc))
@@ -72,9 +85,10 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
   const fromExpression = (): void => {
     if (!expr.trim()) return
     run(
-      core<Snapshot>('expr.createCircuit', { text: expr })
-        .then(openNewDoc)
-        .catch((e: Error) => setError(e.message)),
+      (async () => {
+        // The new circuit does not come from the table, so the table would be lost.
+        if (await confirmCloseTable()) await core<Snapshot>('expr.createCircuit', { text: expr }).then(openNewDoc)
+      })().catch((e: Error) => setError(e.message)),
     )
   }
 
@@ -140,17 +154,14 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
               const fmt = formats.find((x) => x.f === choice)
               if (!fmt) return
               const p = (await dn.saveDialog({ defaultPath: `Tabelle.${fmt.ext}`, filters: [{ name: fmt.label, extensions: [fmt.ext] }] })) as string | null
-              if (p) run(core('table.export', { tableId, format: fmt.f, path: p }).then(() => toast(t('exported', p.split(/[\\/]/).pop()!))))
+              if (p) run(exportTable(fmt.f, p))
             }}
           >
             {t('export')}
           </button>
           <button
             type="button"
-            onClick={async () => {
-              const p = (await dn.saveDialog({ defaultPath: 'Tabelle.tru', filters: [{ name: 'Truth table', extensions: ['tru'] }] })) as string | null
-              if (p) run(core('table.save', { tableId, path: p }).then(() => toast(t('savedTo', p.split(/[\\/]/).pop()!))))
-            }}
+            onClick={() => run(saveTable())}
           >
             {t('save')}
           </button>

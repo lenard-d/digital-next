@@ -106,6 +106,49 @@ public class SidecarTest extends TestCase {
         assertTrue(Files.readString(file.toPath()).contains("<fsm>"));
     }
 
+    /** A sync client can restore the old modification time, and the size can stay the same. */
+    public void testExternalChangeWithSameSizeAndTimeIsFound() throws Exception {
+        File dir = Files.createTempDirectory("dn-autosave").toFile();
+        File dig = new File(dir, "a.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 100));
+        call("doc.save", p("docId", doc, "path", dig.getPath()));
+
+        // Without own changes the document shows the new content.
+        replaceSilently(dig, "And", "XOr");
+        JSONObject s = call("doc.refresh", p("docId", doc));
+        assertEquals("XOr", s.getJSONArray("elements").getJSONObject(0).getString("name"));
+
+        // With own changes auto save keeps the new content.
+        call("doc.insertElement", p("docId", doc, "name", "Not", "x", 200, "y", 100));
+        String external = replaceSilently(dig, "XOr", "And");
+        assertTrue(call("doc.save", p("docId", doc, "path", dig.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertEquals(external, Files.readString(dig.toPath()));
+
+        File fsmFile = new File(dir, "a.fsm");
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0, "name", "One"));
+        call("fsm.save", p("fsmId", fsm, "path", fsmFile.getPath()));
+        fsm = call("fsm.open", p("path", fsmFile.getPath())).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 100, "y", 0));
+        external = replaceSilently(fsmFile, "One", "Two");
+        assertTrue(call("fsm.save", p("fsmId", fsm, "path", fsmFile.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertEquals(external, Files.readString(fsmFile.toPath()));
+
+        assertEquals("no temporary files stay behind", 2, dir.listFiles().length);
+    }
+
+    /** Changes a file as another program would, but keeps its size and modification time. */
+    private static String replaceSilently(File file, String from, String to) throws Exception {
+        String text = Files.readString(file.toPath());
+        assertTrue(text.contains(from) && from.length() == to.length());
+        long time = file.lastModified();
+        text = text.replace(from, to);
+        Files.writeString(file.toPath(), text);
+        assertTrue(file.setLastModified(time));
+        return text;
+    }
+
     /** Saving a subcircuit does not reset a running simulation in another tab; the tab updates after it stops. */
     public void testSaveKeepsOtherSimulationRunning() throws Exception {
         File dir = Files.createTempDirectory("dn-autosave").toFile();
@@ -217,6 +260,58 @@ public class SidecarTest extends TestCase {
         assertEquals(0, s.getJSONArray("elements").length());
         assertTrue(s.getBoolean("modified"));
         f.delete();
+    }
+
+    /** JavaScript numbers are only exact up to 2^53, so 64-bit values travel as text. */
+    public void testLargeConstantStaysExact() throws Exception {
+        String odd = "9007199254740993";
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "Const", "x", 0, "y", 0, "attrs", p("Bits", 64)));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", odd)));
+        assertEquals(odd, attr(doc, "Value"));
+
+        File f = File.createTempFile("next", ".dig");
+        call("doc.save", p("docId", doc, "path", f.getPath()));
+        assertTrue(Files.readString(f.toPath()).contains("<long>" + odd + "</long>"));
+        doc = call("doc.open", p("path", f.getPath())).getInt("docId");
+        assertEquals(odd, attr(doc, "Value"));
+        assertTrue(f.delete());
+
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "0xffffffffffffffff")));
+        assertEquals("-1", attr(doc, "Value"));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "9223372036854775808")));
+        assertEquals("-9223372036854775808", attr(doc, "Value"));
+
+        // Values outside 64 bits are refused and change nothing.
+        for (String tooLarge : new String[]{"18446744073709551616", "-9223372036854775809",
+                "0x10000000000000000", "0b1" + "0".repeat(64), "02000000000000000000000"}) {
+            assertTrue(fails("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", tooLarge))));
+            assertEquals("-9223372036854775808", attr(doc, "Value"));
+        }
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "01777777777777777777777")));
+        assertEquals("-1", attr(doc, "Value"));
+
+        // The default value of an input has its own type, because it can also be "Z".
+        doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Bits", 64)));
+        assertTrue(fails("doc.setAttrs", p("docId", doc, "element", 0, "values", p("InDefault", "0x10000000000000000"))));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("InDefault", "0xffffffffffffffff")));
+        assertEquals("-1", attr(doc, "InDefault"));
+    }
+
+    private Object attr(int doc, String key) {
+        JSONArray attrs = call("doc.attrs", p("docId", doc, "element", 0)).getJSONArray("attrs");
+        for (int i = 0; i < attrs.length(); i++)
+            if (attrs.getJSONObject(i).getString("key").equals(key))
+                return attrs.getJSONObject(i).get("value");
+        fail("no attribute " + key);
+        return null;
+    }
+
+    private boolean fails(String method, JSONObject params) {
+        out.reset();
+        sidecar.handle(new JSONObject().put("id", ++id).put("method", method).put("params", params).toString());
+        return new JSONObject(out.toString(StandardCharsets.UTF_8)).has("error");
     }
 
     public void testCopyPasteUsesDigitalClipboardFormat() {
