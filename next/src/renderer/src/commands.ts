@@ -13,6 +13,7 @@ import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
+import { trackEdit } from './tabEdits'
 import { setAutoSave } from './shell/autoSave'
 
 const view = (detail: string): void => {
@@ -162,7 +163,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'inputsToDefault':
       if (!d?.sim) return
       return run(
-        core<Snapshot>('sim.inputsToDefault', { docId: d.id }).then((s) => {
+        trackEdit(d.id, async () => {
+          const s = await core<Snapshot>('sim.inputsToDefault', { docId: d.id })
           st.setDoc(d.id, () => ({ sim: null }))
           applySnapshot(s)
           toast(t('inputsDefaultDone'))

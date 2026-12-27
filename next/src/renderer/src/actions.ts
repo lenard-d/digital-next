@@ -3,6 +3,7 @@ import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStor
 import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
+import { closeTabs, trackEdit } from './tabEdits'
 
 function fileName(path: string | null): string {
   if (!path) return t('untitled')
@@ -93,9 +94,11 @@ export async function edit(method: string, params: Record<string, unknown>, sele
     toast(t('editLocked'))
     return null
   }
-  const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
-  if (s) applySnapshot(s, selection)
-  return s
+  return trackEdit(d.id, async () => {
+    const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
+    if (s) applySnapshot(s, selection)
+    return s
+  })
 }
 
 export async function save(d: DocState | undefined = activeDoc(), as = false): Promise<boolean> {
@@ -142,16 +145,22 @@ export async function confirmClose(d: DocState): Promise<boolean> {
 
 export async function closeDoc(d: DocState | undefined = activeDoc()): Promise<void> {
   if (!d) return
-  if (!(await confirmClose(d))) return
-  await core('doc.close', { docId: d.id })
-  useStore.getState().removeDoc(d.id)
+  await closeTabs([d.id], async () => {
+    const latest = useStore.getState().docs.find((x) => x.id === d.id)
+    if (latest && !(await confirmClose(latest))) return false
+    await core('doc.close', { docId: d.id })
+    useStore.getState().removeDoc(d.id)
+    return true
+  })
 }
 
 export async function closeAll(): Promise<boolean> {
-  const { docs, machines } = useStore.getState()
-  for (const d of docs) if (!(await confirmClose(d))) return false
-  for (const m of machines) if (!(await confirmCloseMachine(m))) return false
-  return true
+  return closeTabs(useStore.getState().tabOrder, async () => {
+    const { docs, machines } = useStore.getState()
+    for (const d of docs) if (!(await confirmClose(d))) return false
+    for (const m of machines) if (!(await confirmCloseMachine(m))) return false
+    return true
+  })
 }
 
 /**

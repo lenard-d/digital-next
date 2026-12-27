@@ -2,6 +2,7 @@ import { core, dn } from '../api'
 import { autoSaves, toast, useStore, type MachineTab } from '../store'
 import type { Fsm, TruthTableResult } from '../protocol'
 import { t } from '../../../shared/i18n'
+import { closeTabs, trackEdit } from '../tabEdits'
 
 /**
  * State machines (.fsm) in their own tabs: open, edit, save and close.
@@ -25,10 +26,12 @@ export async function openMachine(path: string | null): Promise<void> {
   if (path) await dn.addRecent(path)
 }
 
-/** Runs a sidecar call on the machine and shows the result. */
+/** Runs a sidecar call that changes the machine and shows the result. */
 export async function machineCall(m: MachineTab, method: string, params: Record<string, unknown> = {}): Promise<void> {
-  const fsm = await core<Fsm>(method, { fsmId: m.fsm.fsmId, ...params })
-  useStore.getState().setMachine(m.id, () => ({ fsm }))
+  await trackEdit(m.id, async () => {
+    const fsm = await core<Fsm>(method, { fsmId: m.fsm.fsmId, ...params })
+    useStore.getState().setMachine(m.id, () => ({ fsm }))
+  })
 }
 
 export const machineEdit = (m: MachineTab, op: string, params: Record<string, unknown>): Promise<void> =>
@@ -41,7 +44,8 @@ export async function saveMachine(m: MachineTab, as = false): Promise<boolean> {
     if (!path) return false
     if (!path.toLowerCase().endsWith('.fsm')) path += '.fsm'
   }
-  await machineCall(m, 'fsm.save', { path })
+  const fsm = await core<Fsm>('fsm.save', { fsmId: m.fsm.fsmId, path })
+  useStore.getState().setMachine(m.id, () => ({ fsm }))
   await dn.addRecent(path)
   toast(t('savedTo', path.split(/[\\/]/).pop()!))
   return true
@@ -74,9 +78,13 @@ export async function confirmCloseMachine(m: MachineTab): Promise<boolean> {
 }
 
 export async function closeMachine(m: MachineTab): Promise<void> {
-  if (!(await confirmCloseMachine(m))) return
-  await core('fsm.close', { fsmId: m.fsm.fsmId })
-  useStore.getState().removeMachine(m.id)
+  await closeTabs([m.id], async () => {
+    const latest = useStore.getState().machines.find((x) => x.id === m.id)
+    if (latest && !(await confirmCloseMachine(latest))) return false
+    await core('fsm.close', { fsmId: m.fsm.fsmId })
+    useStore.getState().removeMachine(m.id)
+    return true
+  })
 }
 
 /** Shows the transition table; from there the circuit can be created. */
