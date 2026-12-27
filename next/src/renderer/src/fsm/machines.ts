@@ -1,6 +1,7 @@
 import { core, dn } from '../api'
 import { autoSaves, toast, useStore, type MachineTab } from '../store'
-import type { Fsm, TruthTableResult } from '../protocol'
+import type { Fsm } from '../protocol'
+import { openTableSheet, type Table } from '../analysis/tableSheet'
 import { t } from '../../../shared/i18n'
 
 /**
@@ -81,8 +82,7 @@ export async function closeMachine(m: MachineTab): Promise<void> {
 
 /** Shows the transition table; from there the circuit can be created. */
 export async function machineToTable(m: MachineTab): Promise<void> {
-  const table = await core<TruthTableResult & { tableId: number }>('fsm.table', { fsmId: m.fsm.fsmId })
-  useStore.setState({ analysisOpen: 'table', analysisTable: table })
+  await openTableSheet('table', () => core<Table>('fsm.table', { fsmId: m.fsm.fsmId }))
 }
 
 /** Asks the visible editor to add a state in a free spot; only it knows the visible area. */
