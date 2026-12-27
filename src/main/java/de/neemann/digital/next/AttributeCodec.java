@@ -5,6 +5,7 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.Bits;
 import de.neemann.digital.core.element.ElementAttributes;
 import de.neemann.digital.core.element.ElementTypeDescription;
 import de.neemann.digital.core.element.Key;
@@ -23,6 +24,7 @@ import org.json.JSONObject;
 
 import java.awt.Color;
 import java.io.File;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Locale;
 
@@ -100,8 +102,9 @@ public final class AttributeCodec {
             o.put(TYPE, "bool");
             o.put(VALUE, value);
         } else if (value instanceof Long) {
+            // As text, because a JavaScript number is not exact above 2^53.
             o.put(TYPE, "long");
-            o.put(VALUE, value);
+            o.put(VALUE, value.toString());
         } else if (value instanceof Integer) {
             o.put(TYPE, "int");
             o.put(VALUE, value);
@@ -219,7 +222,7 @@ public final class AttributeCodec {
             return v;
         }
         if (old instanceof Long)
-            return ((Number) json).longValue();
+            return decodeLong(json.toString());
         if (old instanceof String)
             return json.toString();
         if (old instanceof InValue)
@@ -261,6 +264,21 @@ public final class AttributeCodec {
             return b.build();
         }
         return null;
+    }
+
+    /**
+     * Reads a 64-bit value in the notations of Digital, for example 255, 0xff, 0b11 or 1.5.
+     * An unsigned value from 2^63 gives the same bits as its negative counterpart.
+     */
+    private static long decodeLong(String text) throws Bits.NumberFormatException {
+        String s = text.trim();
+        // Bits.decode drops the upper bits of a number that is too large.
+        if (s.matches("-?[1-9][0-9]*")) {
+            BigInteger value = new BigInteger(s);
+            if (value.bitLength() > (value.signum() < 0 ? 63 : 64))
+                throw new IllegalArgumentException(Lang.get("err_invalidNumberFormat_N_N", s, s.length()));
+        }
+        return Bits.decode(s, true);
     }
 
     private static String hex(Color c) {
