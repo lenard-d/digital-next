@@ -261,6 +261,22 @@ public class SidecarTest extends TestCase {
         assertTrue(created.getBoolean("modified"));
     }
 
+    /** The interface compares the revisions to find out if test results are out of date. */
+    public void testTestResultsBelongToOneRevision() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-tests").toFile(), "a.dig");
+        JSONObject s = call("doc.open", p("path", findAnyWithTests().getPath()));
+        int doc = s.getInt("docId");
+        int tested = call("test.run", p("docId", doc)).getInt("revision");
+        assertEquals(s.getInt("revision"), tested);
+        assertEquals("a save keeps the results", tested, call("doc.save", p("docId", doc, "path", file.getPath())).getInt("revision"));
+
+        s = call("doc.delete", p("docId", doc, "elements", new JSONArray(), "wires", new JSONArray("[0]")));
+        assertTrue(s.getInt("revision") != tested);
+        s = call("doc.undo", p("docId", doc));
+        assertTrue(s.getInt("revision") != tested);
+        assertEquals(s.getInt("revision"), call("test.run", p("docId", doc)).getInt("revision"));
+    }
+
     public void testClickTogglesInput() {
         int doc = call("doc.new", p()).getInt("docId");
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));

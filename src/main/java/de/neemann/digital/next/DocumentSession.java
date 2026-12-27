@@ -55,6 +55,7 @@ public final class DocumentSession {
     private final ShapeFactory shapeFactory;
     private final UndoManager<Circuit> undo;
     private File file;
+    private int saves;
     private int version;
     private long loadedStamp;
     private long loadedSize;
@@ -146,6 +147,14 @@ public final class DocumentSession {
      */
     public int getVersion() {
         return version;
+    }
+
+    /**
+     * @return the revision of the circuit. Unlike the version, a save does not change it,
+     * so a result with the same revision still belongs to this circuit.
+     */
+    public int getRevision() {
+        return version - saves;
     }
 
     /**
@@ -255,6 +264,7 @@ public final class DocumentSession {
         loadedSize = target.length();
         undo.applyWithoutHistory(circuit -> circuit.setOrigin(target));
         undo.saved();
+        saves++;
         boolean newRoot = library.getRootFilePath() == null || file == null || !target.getParentFile().equals(file.getParentFile());
         file = target;
         library.invalidateElement(target);

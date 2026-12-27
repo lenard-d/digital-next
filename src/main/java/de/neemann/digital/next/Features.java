@@ -233,7 +233,7 @@ public final class Features {
             }
             arr.put(c);
         }
-        return new JSONObject().put("cases", arr);
+        return new JSONObject().put("cases", arr).put("revision", d.getRevision());
     }
 
     private static void encodeResult(JSONObject c, TestResult tr) {
