@@ -103,7 +103,7 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 
 ## Simulation
 
-**Signal verfolgen.** In der Simulation eine Leitung anklicken oder die Leitungsnummer eingeben und Enter drücken. Bei Bussen das Bit wählen. Die Markierung zeigt die beteiligten Leitungen und Bauteile. Die Liste erklärt die Momentaufnahme. Erneut klicken aktualisiert sie. Die Spur endet bei Speichern, unbekannten Bauteilen oder ausstehenden Gatterschritten. In Unterschaltungen zeigt die Liste die inneren Bauteile. Auf der Fläche bleibt die Unterschaltung als Ganzes markiert.
+**Signal verfolgen.** In der Simulation eine Leitung anklicken oder die Leitungsnummer eingeben und Enter drücken. Bei Bussen das Bit wählen. Die Markierung zeigt die beteiligten Leitungen und Bauteile. Die Liste aktualisiert sich nach dem letzten Simulationsschritt. Bei schnellem Takt verschwindet sie bis zur nächsten Pause. Die Pfeiltasten im Nummernfeld markieren die Leitung. Die Spur endet bei Speichern, unbekannten Bauteilen oder ausstehenden Gatterschritten. In Unterschaltungen zeigt die Liste die inneren Bauteile. Auf der Fläche bleibt die Unterschaltung als Ganzes markiert.
 
 | Funktion | Status | Digital Next |
 |---|---|---|

@@ -22,6 +22,7 @@ test('trace a live wire by click and keyboard without toggling an input', async 
     await panel.getByRole('spinbutton').press('Escape')
     await expect(win.locator('.selection rect')).toHaveCount(0)
     await panel.getByRole('spinbutton').fill('7')
+    await expect(win.locator('.selection line')).toHaveCount(1)
     await panel.getByRole('spinbutton').press('Enter')
     await expect(panel.getByRole('list')).toContainText('Or')
     await expect(high).toHaveCount(before)
@@ -29,6 +30,14 @@ test('trace a live wire by click and keyboard without toggling an input', async 
       await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value }, theme)
       await win.screenshot({ path: `test-results/trace-${theme}.png` })
     }
+    await expect(panel.getByRole('listitem').first()).toContainText('= 0')
+    await clickElement(win, await elementIndex(win, 'In', 'B'))
+    await clickElement(win, await elementIndex(win, 'In', 'C'))
+    await expect(panel.getByRole('listitem').first()).toContainText('= 1')
+    await win.setViewportSize({ width: 900, height: 640 })
+    const bounds = (await panel.boundingBox())!
+    const canvas = (await win.locator('.canvas').boundingBox())!
+    expect(bounds.height).toBeLessThan(canvas.height * 0.35)
     await command(app, 'simStop')
     await expect(panel).toHaveCount(0)
   } finally {

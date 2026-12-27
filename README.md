@@ -11,7 +11,7 @@ Digital Next keeps Digital's simulation core and file format and replaces the Sw
 - **Properties next to the canvas:** no modal dialogs; every change applies at once.
 - **Auto save:** a circuit or state machine with a file saves itself one second after the last change. **File > Auto Save** turns it off. **File > Revert to Opened Version** brings back the file as it was when you opened it; undo brings your changes back.
 - **Simulation without extra windows:** values, timing diagram, terminal, keyboard, LED matrix, graphics card, VGA and RAM contents live in panels.
-- **Trace a signal:** click a wire during simulation, or enter its number and press Enter. Select a bus bit to see which outputs and inputs explain the value at that moment. Click again to refresh.
+- **Trace a signal:** click a wire during simulation, or enter its number and press Enter. Select a bus bit to see which outputs and inputs explain the value at that moment. The trace refreshes when the simulation settles. Use the arrow keys in the number field to preview a wire.
 - **Tests and analysis in one place:** test results with expected and found values side by side; truth tables you can edit, minimized expressions, K-maps and a state machine editor.
 - **Native app:** menu bar, shortcuts, tabs, dark mode, file association for `.dig`, bundled Java runtime.
 

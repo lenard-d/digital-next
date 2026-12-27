@@ -10,22 +10,31 @@ type Step = { name: string; bit: number; state: string; reason: Extract<StringKe
 type Trace = Selection & { bits: number; steps: Step[] }
 type Target = { wire: number; bit: number }
 
-export function useWireTrace(docId: number, running: boolean) {
+export function useWireTrace(docId: number, frame: string[] | undefined) {
   const [target, setTarget] = useState<Target | null>(null)
-  const [result, setResult] = useState<Trace | null>(null)
+  const running = !!frame
+  const [preview, setPreview] = useState(-1)
+  const [response, setResponse] = useState<{ frame: string[]; target: Target; trace: Trace }>()
   useEffect(() => {
     setTarget(null)
+    setPreview(-1)
   }, [docId, running])
   useEffect(() => {
-    setResult(null)
-    if (!running || !target) return
+    if (!frame || !target) return
+    // Hide stale marks immediately. Wait for a quiet frame instead of queuing work on a fast clock.
     let current = true
-    run(core<Trace>('sim.trace', { docId, ...target }).then(trace => {
-      if (current) setResult(trace)
-    }))
-    return () => { current = false }
-  }, [docId, running, target])
-  return { target, result, setTarget }
+    const timer = window.setTimeout(() => {
+      run(core<Trace>('sim.trace', { docId, ...target }).then(trace => {
+        if (current) setResponse({ frame, target, trace })
+      }))
+    }, 60)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [docId, frame, target])
+  const result = response && response.frame === frame && response.target === target ? response.trace : null
+  return { target, result, setTarget, preview, setPreview }
 }
 
 export function WireTrace({ trace, wires }: { trace: ReturnType<typeof useWireTrace>; wires: WireInfo[] }) {
@@ -45,7 +54,8 @@ export function WireTrace({ trace, wires }: { trace: ReturnType<typeof useWireTr
         if (wire) setTarget({ wire: Number(number) - 1, bit: 0 })
       }}>
         <label>{t('traceWire')} <input type="number" min={1} max={wires.length} required value={number}
-          onChange={e => setNumber(e.target.value)} /></label>
+          onFocus={() => trace.setPreview(Number(number) - 1)} onBlur={() => trace.setPreview(-1)}
+          onChange={e => { setNumber(e.target.value); trace.setPreview(e.target.valueAsNumber - 1) }} /></label>
         <button type="submit">{t('traceTitle')}</button>
         {target && <button type="button" onClick={() => setTarget(null)}>{t('close')}</button>}
       </form>

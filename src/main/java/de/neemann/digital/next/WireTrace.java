@@ -9,6 +9,9 @@ import de.neemann.digital.core.BitsException;
 import de.neemann.digital.core.ObservableValue;
 import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.core.element.ElementAttributes;
+import de.neemann.digital.core.pld.PullDown;
+import de.neemann.digital.core.pld.PullUp;
+import de.neemann.digital.core.switching.Switch;
 import de.neemann.digital.core.wiring.Splitter;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.IOState;
@@ -44,7 +47,10 @@ final class WireTrace {
         private final ObservableValue net;
         private final int bit;
 
-        private Signal(ObservableValue net, int bit) {
+        private final Signal parent;
+
+        private Signal(ObservableValue net, int bit, Signal parent) {
+            this.parent = parent;
             this.net = net;
             this.bit = bit;
         }
@@ -74,7 +80,7 @@ final class WireTrace {
             throw new IllegalArgumentException("Invalid bit");
         Walk walk = new Walk();
         walk.lines.add(wire);
-        walk.queue.add(new Signal(net, bit));
+        walk.queue.add(new Signal(net, bit, null));
         while (!walk.queue.isEmpty() && walk.steps.length() < MAX_STEPS)
             walk.visit(walk.queue.remove(), pending);
         if (!walk.queue.isEmpty())
@@ -92,6 +98,7 @@ final class WireTrace {
     }
 
     private final class Walk {
+        private Signal current;
         private final ArrayDeque<Signal> queue = new ArrayDeque<>();
         private final Map<ObservableValue, Long> seen = new IdentityHashMap<>();
         private final Set<Integer> lines = new LinkedHashSet<>();
@@ -105,6 +112,7 @@ final class WireTrace {
         }
 
         private void visit(Signal signal, boolean pending) {
+            current = signal;
             ObservableValue net = signal.net;
             int bit = signal.bit;
             List<Output> outputs = drivers.get(net);
@@ -116,7 +124,13 @@ final class WireTrace {
             long visited = seen.getOrDefault(net, 0L);
             seen.put(net, visited | (1L << bit));
             if ((visited & (1L << bit)) != 0) {
-                add("traceSeen", "", bit, value(net, bit));
+                String reason = "traceSeen";
+                for (Signal parent = signal.parent; parent != null; parent = parent.parent)
+                    if (parent.net == net && parent.bit == bit) {
+                        reason = "traceFeedback";
+                        break;
+                    }
+                add(reason, name(outputs.get(0)), bit, value(net, bit));
                 return;
             }
             Set<String> active = new HashSet<>();
@@ -135,30 +149,56 @@ final class WireTrace {
                     break;
                 }
                 ModelEntry entry = out.entry;
-                VisualElement owner = entry.getContainingVisualElement();
-                Integer index = elements.get(owner);
+                Integer index = elements.get(entry.getContainingVisualElement());
                 if (index != null)
                     parts.add(index);
-                VisualElement part = entry.getVisualElement();
-                String name = part.getElementName() + " " + part.getElementAttributes().getLabel();
-                if (index != null)
-                    name = "#" + (index + 1) + " " + name;
-                if (owner != part && owner != null)
-                    name = owner.getElementName() + " " + owner.getElementAttributes().getLabel() + " / " + name;
                 String state = value(out.pin.getValue(), bit);
-                JSONObject step = add("traceBlackBox", name.trim() + " · " + out.pin.getName(), bit, state);
+                JSONObject step = add("traceBlackBox", name(out), bit, state);
                 if (pending)
                     step.put("reason", "tracePending");
-                else
+                else if (entry.getElement() instanceof PullUp || entry.getElement() instanceof PullDown) {
+                    String bias = entry.getElement() instanceof PullUp ? "1" : "0";
+                    step.put("reason", "traceResistor").put("detail", bias).put("state", value(net, bit));
+                } else if (entry.getElement() instanceof Switch) {
+                    boolean closed = ((Switch) entry.getElement()).isClosed();
+                    step.put("reason", closed ? "traceClosed" : "traceSwitchOpen").put("state", value(net, bit));
+                    if (closed)
+                        followSwitch(out, signal);
+                } else
                     explain(out, bit, step);
             }
+        }
+
+        private String name(Output out) {
+            ModelEntry entry = out.entry;
+            VisualElement owner = entry.getContainingVisualElement();
+            Integer index = elements.get(owner);
+            VisualElement part = entry.getVisualElement();
+            String name = part.getElementName() + " " + part.getElementAttributes().getLabel();
+            if (index != null)
+                name = "#" + (index + 1) + " " + name;
+            if (owner != part && owner != null)
+                name = owner.getElementName() + " " + owner.getElementAttributes().getLabel() + " / " + name;
+            return name.trim() + " · " + out.pin.getName();
+        }
+
+        private void followSwitch(Output out, Signal signal) {
+            // PlainSwitch lists A1, B1, A2, B2, ... in the same order on both sides.
+            IOState io = out.entry.getIoState();
+            for (int i = 0; i < io.outputCount(); i++)
+                if (io.getOutput(i) == out.pin.getValue()) {
+                    ObservableValue opposite = io.getInput(i ^ 1);
+                    if (opposite != null && (signal.parent == null || signal.parent.net != opposite))
+                        queue.add(new Signal(opposite, signal.bit, signal));
+                    return;
+                }
         }
 
         private void input(ModelEntry entry, int index, int bit) {
             Pin pin = entry.getInputPin(index);
             if (pin.getValue() != entry.getIoState().getInput(index))
                 add("traceInverted", pin.getName(), bit, value(entry.getIoState().getInput(index), bit));
-            queue.add(new Signal(pin.getValue(), bit));
+            queue.add(new Signal(pin.getValue(), bit, current));
         }
 
         private void explain(Output out, int bit, JSONObject step) {
@@ -266,7 +306,7 @@ final class WireTrace {
                         bit = i - 1;
             }
             step.put("reason", "traceBit").put("detail", bit);
-            queue.add(toPins ? new Signal(io.getInput(1), bit) : new Signal(io.getInput(bit + 2), 0));
+            queue.add(toPins ? new Signal(io.getInput(1), bit, current) : new Signal(io.getInput(bit + 2), 0, current));
         }
 
         private void split(Output out, int bit, JSONObject step) {

@@ -516,6 +516,39 @@ public class SidecarTest extends TestCase {
         call("sim.stop", p("docId", doc));
     }
 
+    public void testTraceClosedSwitchAndPullUp() {
+        File file = new File(Resources.getRoot(), "dig/test/switch/switchAsInput.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONObject query = p("docId", doc, "wire", 0);
+        JSONObject open = call("sim.trace", query);
+        assertTrue(open.toString(), open.toString().contains("traceResistor"));
+        assertFalse(open.toString().contains("traceBlackBox"));
+        for (int y : new int[]{360, 300})
+            call("sim.mouse", p("docId", doc, "type", "click", "x", 500, "y", y));
+        JSONObject closed = call("sim.trace", query);
+        assertTrue(closed.toString(), closed.toString().contains("Ground"));
+        assertTrue(closed.toString().contains("traceClosed"));
+        assertFalse(closed.toString().contains("traceFeedback"));
+        assertTrue(closed.similar(call("sim.trace", query)));
+    }
+
+    public void testTraceFeedbackHasAName() {
+        File root = Resources.getRoot().getParentFile().getParentFile();
+        File file = new File(root, "main/dig/sequential/RS.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONArray steps = call("sim.trace", p("docId", doc, "wire", 0)).getJSONArray("steps");
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.getJSONObject(i);
+            if ("traceFeedback".equals(step.getString("reason"))) {
+                assertTrue(step.getString("name").contains("NOr"));
+                return;
+            }
+        }
+        fail(steps.toString());
+    }
+
     public void testTraceSplitterOffset() {
         File file = new File(Resources.getRoot(), "dig/test/splitter/splitter1.dig");
         int doc = call("doc.open", p("path", file.getPath())).getInt("docId");

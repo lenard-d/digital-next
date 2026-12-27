@@ -80,7 +80,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   const setDoc = useStore((s) => s.setDoc)
 
   const sim = doc.sim
-  const trace = useWireTrace(doc.id, !!sim)
+  const trace = useWireTrace(doc.id, sim?.wk)
   const elements = sim ? sim.elements : doc.snapshot.elements
   const wires = sim ? sim.wires : doc.snapshot.wires
   const ek = sim ? sim.ek : elements.map((e) => e.k)
@@ -645,6 +645,8 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
             </g>
           )}
           <Layer elements={elements} wires={wires} ek={ek} wk={wk} hidden={hidden} presentation={presentation} />
+          {sim && wires[trace.preview] && <SelectionMarks elements={elements} wires={wires}
+            sel={{ elements: [], wires: [trace.preview] }} hidden={false} />}
           {sim && trace.result && <SelectionMarks elements={elements} wires={wires} sel={trace.result} hidden={false} />}
           {!sim && <SelectionMarks elements={elements} wires={wires} sel={doc.selection} hidden={!!moving} />}
           {moving && (
