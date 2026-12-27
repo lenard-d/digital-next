@@ -1,8 +1,8 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { command, launch, quit } from './app'
+import { clickElement, command, elementIndex, launch, quit } from './app'
 
 const EXAMPLE = resolve(__dirname, '../../src/main/dig/nmos/inverterNmos.dig')
 const tempFolder = (): string => mkdtempSync(join(tmpdir(), 'dn-tables-'))
@@ -81,5 +81,41 @@ test('an edited truth table asks before it closes', async () => {
   await sheet(win).locator('header .icon-button').click()
   await expect(sheet(win)).toHaveCount(0)
   expect(await askedAgain()).toBe(0)
+  await quit(app)
+})
+
+test('an unedited table of a circuit follows an undo, an edited one does not', async () => {
+  const file = join(tempFolder(), 'Wire.dig')
+  const part = (name: string, label: string, x: number): string =>
+    `<visualElement><elementName>${name}</elementName><elementAttributes><entry><string>Label</string><string>${label}</string></entry></elementAttributes><pos x="${x}" y="200"/></visualElement>`
+  writeFileSync(
+    file,
+    `<?xml version="1.0" encoding="utf-8"?>
+<circuit><version>2</version><attributes/><visualElements>${part('In', 'A', 200)}${part('Out', 'Y', 400)}</visualElements>
+<wires><wire><p1 x="200" y="200"/><p2 x="400" y="200"/></wire></wires><measurementOrdering/></circuit>`,
+  )
+  const { app, win } = await launch({ DN_AUTO_SAVE_DELAY_MS: '600000' })
+  await command(app, 'openPath', file)
+  await clickElement(win, await elementIndex(win, 'In', 'A'))
+  const label = win.locator('#attr-Label')
+  await label.fill('B')
+  await label.press('Enter')
+  await label.blur() // in a text field, undo changes only the text
+  await expect.poll(() => elementIndex(win, 'In', 'B')).toBeGreaterThanOrEqual(0)
+
+  const input = win.locator('.analysis th.in .col-name')
+  await command(app, 'truthTable')
+  await expect(input).toHaveText('B')
+  await command(app, 'undo')
+  await expect.poll(() => elementIndex(win, 'In', 'A')).toBeGreaterThanOrEqual(0)
+  await expect(input).toHaveText('A')
+
+  await firstCell(win).click()
+  await expect(firstCell(win)).toHaveText('1')
+  await command(app, 'redo')
+  await expect.poll(() => elementIndex(win, 'In', 'B')).toBeGreaterThanOrEqual(0)
+  await win.waitForTimeout(300)
+  await expect(input).toHaveText('A')
+  await expect(firstCell(win)).toHaveText('1')
   await quit(app)
 })
