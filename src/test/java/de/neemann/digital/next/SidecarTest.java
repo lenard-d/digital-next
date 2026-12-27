@@ -240,10 +240,20 @@ public class SidecarTest extends TestCase {
         assertEquals("-9223372036854775808", attr(doc, "Value"));
 
         // Values outside 64 bits are refused and change nothing.
-        for (String tooLarge : new String[]{"18446744073709551616", "-9223372036854775809"}) {
+        for (String tooLarge : new String[]{"18446744073709551616", "-9223372036854775809",
+                "0x10000000000000000", "0b1" + "0".repeat(64), "02000000000000000000000"}) {
             assertTrue(fails("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", tooLarge))));
             assertEquals("-9223372036854775808", attr(doc, "Value"));
         }
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "01777777777777777777777")));
+        assertEquals("-1", attr(doc, "Value"));
+
+        // The default value of an input has its own type, because it can also be "Z".
+        doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Bits", 64)));
+        assertTrue(fails("doc.setAttrs", p("docId", doc, "element", 0, "values", p("InDefault", "0x10000000000000000"))));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("InDefault", "0xffffffffffffffff")));
+        assertEquals("-1", attr(doc, "InDefault"));
     }
 
     private Object attr(int doc, String key) {

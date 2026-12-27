@@ -5,7 +5,7 @@ import { activeDoc, toast, useStore, type DocState } from '../store'
 import type { KMap, Snapshot } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { KMapView } from './KMapView'
-import { closeTableSheet, confirmCloseTable, editTable, hideTableSheet, saveTable, startTableSession, type SheetMode, type Table } from './tableSheet'
+import { closeTableSheet, confirmCloseTable, discardTable, editTable, endTableSession, hideTableSheet, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
 import { CloseIcon } from '../shell/Icon'
 
 type Tab = 'table' | 'kmap'
@@ -32,31 +32,37 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
   const exprRef = useRef<HTMLInputElement>(null)
   const tableId = data?.tableId
 
-  // Loads the table once. A new version of the circuit, for example after auto save, must not
-  // replace a table that the user edits.
+  // The table of a circuit follows its circuit until the first edit. Then the edits are kept,
+  // for example when auto save makes a new version. Other tables are loaded once.
+  const [docId] = useState(() => (mode === 'circuit' ? activeDoc()?.id : undefined))
+  const version = useStore((s) => s.docs.find((d) => d.id === docId)?.snapshot.version)
   useEffect(() => {
-    let open = true
-    let endSession: (() => void) | undefined
+    const circuitClosed = docId !== undefined && version === undefined
+    if (circuitClosed || tableHasEdits()) return
+    let live = true
     const given = useStore.getState().analysisTable
-    const doc = activeDoc()
     const load =
       mode === 'table' && given
         ? Promise.resolve(given)
-        : mode === 'circuit' && doc
-          ? core<Table>('table.fromCircuit', { docId: doc.id })
+        : docId !== undefined
+          ? core<Table>('table.fromCircuit', { docId })
           : core<Table>('table.new', { inputs: 3, outputs: 1 })
     load
       .then((table) => {
-        if (!open) return void core('table.close', { tableId: table.tableId })
-        endSession = startTableSession(table.tableId)
+        if (!live || tableHasEdits()) return discardTable(table.tableId)
+        startTableSession(table.tableId)
         setData(table)
+        setError(null)
       })
-      .catch((e: Error) => setError(e.message))
-    if (mode === 'expression') setTimeout(() => exprRef.current?.focus(), 0)
+      .catch((e: Error) => live && setError(e.message))
     return () => {
-      open = false
-      endSession?.()
+      live = false
     }
+  }, [version])
+
+  useEffect(() => {
+    if (mode === 'expression') setTimeout(() => exprRef.current?.focus(), 0)
+    return endTableSession
   }, [])
 
   const call = (method: string, params: Record<string, unknown> = {}): void =>

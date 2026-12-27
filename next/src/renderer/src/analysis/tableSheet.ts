@@ -29,14 +29,24 @@ export async function closeTableSheet(): Promise<void> {
   if (await confirmCloseTable()) hideTableSheet()
 }
 
-/** Called by the view when its table is loaded. Returns the function that ends the session. */
-export function startTableSession(tableId: number): () => void {
+/** Called by the view when its table is loaded. Replaces an earlier table of the same sheet. */
+export function startTableSession(tableId: number): void {
+  endTableSession()
   current = { tableId, edits: 0, savedEdits: 0 }
-  return () => {
-    current = null
-    void core('table.close', { tableId })
-  }
 }
+
+export function endTableSession(): void {
+  if (current) discardTable(current.tableId)
+  current = null
+}
+
+/** Removes a table from the core. */
+export function discardTable(tableId: number): void {
+  void core('table.close', { tableId })
+}
+
+/** True if the user has changed the table since it was loaded, also if the change is saved. */
+export const tableHasEdits = (): boolean => current !== null && current.edits > 0
 
 export async function editTable(method: string, params: Record<string, unknown>): Promise<Table> {
   if (!current) throw new Error(t('tableTitle'))
