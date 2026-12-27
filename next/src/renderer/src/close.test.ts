@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers())
 
 const circuit = {
-  open: () => useStore.getState().addDoc({ ...clean, docId, version: 0, locked: false, elements: [], wires: [] }),
+  open: () => useStore.getState().addDoc({ ...clean, docId, version: 0, revision: 0, locked: false, elements: [], wires: [] }),
   insert: () => edit('doc.insertElement', { name: 'And' }),
   close: () => closeDoc(),
   modified: () => activeDoc()?.snapshot.modified,
