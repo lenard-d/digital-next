@@ -29,7 +29,8 @@ let menuCommandsDone = 0
  * UI tests wait for this count, so they do not read the state too early.
  */
 export function runMenuCommand(id: string, arg?: unknown): void {
-  runCommand(id, arg)
+  // The dialog owns an unapplied draft. Menu actions must not switch documents or modes.
+  if (!document.querySelector('dialog.note-editor[open]')) runCommand(id, arg)
   void settled().then(() => menuCommandsDone++)
 }
 export const menuCommandsDoneCount = (): number => menuCommandsDone

@@ -52,7 +52,8 @@ export function App(): React.JSX.Element {
         }
       }),
       dn.onCloseRequest(() => {
-        run(closeWindow())
+        if (document.querySelector('dialog.note-editor[open]')) void dn.closeCancelled()
+        else run(closeWindow())
       }),
       installShortcuts(),
       dn.onSettingsChanged(() => {

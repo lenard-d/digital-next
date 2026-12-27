@@ -618,8 +618,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       onWheel={onWheel}
       onContextMenu={onContextMenu}
     >
-      {!presentation && <CircuitNotes key={JSON.stringify([doc.id, doc.snapshot.file])} docId={doc.id}
-        file={doc.snapshot.file} view={view} size={size} running={!!sim} />}
+      {!presentation && <CircuitNotes key={doc.id} snapshot={doc.snapshot} view={view} size={size} running={!!sim} />}
       <svg className="canvas-svg" width={size.w} height={size.h}>
         <defs>
           <pattern

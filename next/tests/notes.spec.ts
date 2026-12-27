@@ -21,6 +21,11 @@ test('notes move independently of their arrow and leave the circuit alone', asyn
     await expect(add).toBeEnabled()
     await add.press('Enter')
     await editor.getByRole('textbox').fill('Enable signal')
+    for (const id of ['simStart', 'presentation', 'nextTab', 'closeTab']) {
+      await command(app, id)
+      await expect(editor.getByRole('textbox')).toHaveValue('Enable signal')
+      await expect(editor.getByRole('button', { name: /Cancel|Abbrechen/ })).toBeEnabled()
+    }
     await editor.getByRole('checkbox').check()
     await editor.getByRole('button', { name: /Apply|Übernehmen/ }).click()
     const label = button(/^Enable signal$/)
@@ -42,11 +47,15 @@ test('notes move independently of their arrow and leave the circuit alone', asyn
     const copy = button(/^Copy of signal$/)
     await copy.click()
     await editor.getByRole('button', { name: /Delete|Löschen/ }).click()
+    await expect(editor).toHaveCount(0)
     await expect(copy).toHaveCount(0)
-    await button(/Undo note|Notiz widerrufen/).click()
+    await command(app, 'undo')
     await expect(copy).toBeVisible()
-    expect(readFileSync(file, 'utf8')).toBe(xml)
-    expect(readFileSync(file + '.notes.json', 'utf8')).toContain('Copy of signal')
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('Copy of signal')
+    await command(app, 'closeTab')
+    await command(app, 'openPath', file)
+    await expect(copy).toBeVisible()
+    await expect(label).toBeVisible()
   } finally {
     await quit(app)
   }

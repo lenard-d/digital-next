@@ -27,6 +27,7 @@
 .note-label {
   background: var(--bg-raised);
   border-left: 3px solid var(--accent);
+  width: max-content;
   max-width: 240px;
   max-height: 120px;
   white-space: pre-wrap;

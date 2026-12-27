@@ -634,32 +634,44 @@ public class SidecarTest extends TestCase {
         f.delete();
     }
 
-    public void testNotesStayOutsideCircuitAndRespectExternalChanges() throws Exception {
-        File file = new File(Files.createTempDirectory("dn-notes").toFile(), "example.dig");
+    public void testNotesFollowSaveAsUndoRevertAndConflictChecks() throws Exception {
+        File dir = Files.createTempDirectory("dn-notes").toFile();
+        File file = new File(dir, "example.dig");
         int doc = call("doc.open", p("path", findAnyWithTests().getPath())).getInt("docId");
-        call("doc.save", p("docId", doc, "path", file.getPath()));
+        JSONObject saved = call("doc.save", p("docId", doc, "path", file.getPath()));
         byte[] original = Files.readAllBytes(file.toPath());
-        JSONObject request = p("docId", doc, "file", file.getPath());
+        JSONObject request = p("docId", doc);
         JSONObject before = call("test.run", request);
-        File notes = new File(file + ".notes.json");
-        assertTrue(call("notes.read", request).isNull("previous"));
-        assertFalse(notes.exists());
         JSONArray items = new JSONArray();
-        request.put("notes", items).put("previous", JSONObject.NULL);
+        assertEquals(0, saved.getJSONArray("notes").length());
         for (int i = 0; i < 32; i++) {
-            items.put(p("text", "Ä " + i, "x", -i, "y", i, "arrow", p("x", 5, "y", 7)));
-            JSONObject saved = call("notes.write", request);
-            assertTrue(items.similar(call("notes.read", request).getJSONArray("notes")));
-            assertTrue(call("notes.write", request).getBoolean("conflict"));
-            request.put("previous", saved.getString("previous"));
+            items.put(p("text", "Ä <signal> " + i, "x", -i, "y", i, "arrow", p("x", 5, "y", 7)));
+            saved = call("doc.notes", p("docId", doc, "notes", items, "revision", saved.getInt("revision")));
+            assertTrue(saved.getBoolean("modified"));
+            assertTrue(items.similar(saved.getJSONArray("notes")));
         }
-        Files.writeString(notes.toPath(), "external change");
-        assertTrue(call("notes.write", request).getBoolean("conflict"));
-        assertEquals("external change", Files.readString(notes.toPath()));
+        assertEquals(31, call("doc.undo", request).getJSONArray("notes").length());
+        assertTrue(items.similar(call("doc.redo", request).getJSONArray("notes")));
+        assertTrue(before.getJSONArray("cases").similar(call("test.run", request).getJSONArray("cases")));
+        File copy = new File(dir, "copy.dig");
+        call("doc.save", p("docId", doc, "path", copy.getPath()));
         assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
-        JSONObject after = call("test.run", request);
-        assertEquals(before.getInt("revision"), after.getInt("revision"));
-        assertTrue(before.getJSONArray("cases").similar(after.getJSONArray("cases")));
+        assertTrue(items.similar(call("doc.open", p("path", copy.getPath())).getJSONArray("notes")));
+        File zip = new File(dir, "copy.zip");
+        call("export.zip", p("docId", doc, "path", zip.getPath()));
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) {
+            String xml = new String(z.getInputStream(z.getEntry(copy.getName())).readAllBytes(), StandardCharsets.UTF_8);
+            assertFalse(xml.contains("DigitalNextNotes"));
+        }
+        JSONObject snapshot = call("doc.snapshot", request);
+        call("doc.notes", p("docId", doc, "notes", new JSONArray(), "revision", snapshot.getInt("revision")));
+        call("doc.save", p("docId", doc, "path", copy.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(copy.toPath())));
+        call("doc.undo", request);
+        assertEquals(0, call("doc.revert", request).getJSONArray("notes").length());
+        Files.writeString(copy.toPath(), "external change");
+        assertTrue(call("doc.save", p("docId", doc, "path", copy.getPath(), "ifUnchanged", true)).getBoolean("conflict"));
+        assertEquals("external change", Files.readString(copy.toPath()));
     }
 
     public void testStateMachine() throws Exception {

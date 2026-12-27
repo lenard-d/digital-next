@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import type { Pt } from '../canvas/geometry'
-import type { Note } from './CircuitNotes'
+import type { Note } from '../protocol'
 
 type Props = {
   initial: Note; target: Pt; busy: boolean; failure: string

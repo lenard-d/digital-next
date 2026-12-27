@@ -5,51 +5,62 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.element.ElementAttributes;
+import de.neemann.digital.core.element.Key;
+import de.neemann.digital.draw.elements.Circuit;
+import de.neemann.digital.gui.components.modification.ModifyCircuitAttributes;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.util.Base64;
 import java.util.Map;
 
-/** An optional companion file. Never add annotations to the simulation model or the circuit XML. */
+/** An ordinary string attribute. Digital v0.31 preserves keys it does not display. */
 final class CircuitNotes {
-    private static final int MAX_BYTES = 1024 * 1024;
+    private static final Key<String> NOTES = new Key<>("DigitalNextNotes", "");
 
     private CircuitNotes() {
     }
 
     static void register(Sidecar sidecar, Map<String, Sidecar.Handler> handlers) {
-        handlers.put("notes.read", p -> read(path(sidecar.doc(p), p)));
-        handlers.put("notes.write", p -> write(path(sidecar.editable(p), p), p));
+        handlers.put("doc.notes", p -> {
+            DocumentSession doc = sidecar.editable(p);
+            if (doc.getRevision() != p.getInt("revision") || read(doc.getCircuit()) == null)
+                return JSONObject.NULL;
+            JSONArray notes = validate(p.getJSONArray("notes"));
+            String data = notes.length() == 0 ? "" : notes.toString();
+            if (data.getBytes(StandardCharsets.UTF_8).length > 1024 * 1024)
+                throw new IOException("Notes exceed 1 MiB.");
+            ElementAttributes attributes = doc.getCircuit().getAttributes();
+            if (!data.equals(attributes.get(NOTES))) {
+                // UndoManager copies a missing measurement order as an empty list. Keep the original XML.
+                boolean absent = doc.getCircuit().getMeasurementOrdering() == null;
+                doc.modify(new ModifyCircuitAttributes(new ElementAttributes(attributes).set(NOTES, data)) {
+                    @Override
+                    public void modify(Circuit circuit) {
+                        super.modify(circuit);
+                        if (absent)
+                            circuit.setMeasurementOrdering(null);
+                    }
+                });
+            }
+            return sidecar.snapshot(doc);
+        });
     }
 
-    private static Path path(DocumentSession doc, JSONObject params) throws IOException {
-        File file = doc.getFile();
-        if (file == null || !file.getPath().equals(params.getString("file")))
-            throw new IOException("The circuit file changed.");
-        Path path = file.toPath().resolveSibling(file.getName() + ".notes.json");
-        if (Files.isSymbolicLink(path))
-            throw new IOException("Cannot use a link as a notes file.");
-        return path;
+    static JSONArray read(Circuit circuit) {
+        try {
+            String data = circuit.getAttributes().get(NOTES);
+            return data.isEmpty() ? new JSONArray() : validate(new JSONArray(data));
+        } catch (RuntimeException | IOException invalid) {
+            // Keep unknown or damaged notes untouched. The circuit itself is still usable.
+            return null;
+        }
     }
 
-    private static JSONObject read(Path path) throws IOException {
-        if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS))
-            return result(new JSONArray(), null);
-        if (!Files.isRegularFile(path) || Files.size(path) > MAX_BYTES)
-            throw new IOException("Invalid notes file.");
-        byte[] bytes = Files.readAllBytes(path);
-        JSONObject data = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-        if (data.getInt("version") != 1)
-            throw new IOException("Unsupported notes version.");
-        return result(validate(data.getJSONArray("notes")), bytes);
+    static void remove(Circuit circuit) {
+        circuit.getAttributes().set(NOTES, "");
     }
 
     private static JSONArray validate(JSONArray notes) throws IOException {
@@ -73,33 +84,4 @@ final class CircuitNotes {
         }
     }
 
-    private static JSONObject write(Path path, JSONObject params) throws IOException {
-        JSONArray notes = validate(params.getJSONArray("notes"));
-        byte[] bytes = new JSONObject().put("version", 1).put("notes", notes)
-                .toString(2).getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > MAX_BYTES)
-            throw new IOException("Notes exceed 1 MiB.");
-        if (params.isNull("previous")) {
-            // Moving without REPLACE_EXISTING protects a file created since the last read.
-            Path tmp = Files.createTempFile(path.toAbsolutePath().getParent(), ".notes-", ".tmp");
-            try {
-                Files.write(tmp, bytes);
-                Files.move(tmp, path);
-            } catch (FileAlreadyExistsException ex) {
-                return new JSONObject().put("conflict", true);
-            } finally {
-                Files.deleteIfExists(tmp);
-            }
-        } else {
-            byte[] expected = Base64.getDecoder().decode(params.getString("previous"));
-            if (SafeFile.write(path.toFile(), out -> out.write(bytes), expected) == null)
-                return new JSONObject().put("conflict", true);
-        }
-        return result(notes, bytes);
-    }
-
-    private static JSONObject result(JSONArray notes, byte[] bytes) {
-        return new JSONObject().put("notes", notes)
-                .put("previous", bytes == null ? JSONObject.NULL : Base64.getEncoder().encodeToString(bytes));
-    }
 }

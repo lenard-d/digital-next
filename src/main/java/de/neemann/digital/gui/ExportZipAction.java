@@ -89,7 +89,7 @@ public class ExportZipAction extends ToolTipAction {
     }
 
     private void addCircuitFile(ZipOutputStream zip, File file, Circuit circuit) throws ElementNotFoundException, IOException {
-        addToZip(zip, file);
+        addToZip(zip, file, true);
         for (VisualElement ve : circuit.getElements()) {
             String name = ve.getElementName();
             if (!elementSet.contains(name)) {
@@ -109,20 +109,19 @@ public class ExportZipAction extends ToolTipAction {
         for (Key<File> k : fileKeyList) {
             if (attr.contains(k)) {
                 File f = attr.getFile(k, origin);
-                addToZip(zip, f);
+                addToZip(zip, f, false);
             }
         }
     }
 
-    private void addToZip(ZipOutputStream zip, File file) throws IOException {
+    private void addToZip(ZipOutputStream zip, File file, boolean circuit) throws IOException {
         if (file != null && !addedFiles.contains(file)) {
             zip.putNextEntry(new ZipEntry(file.getName()));
             try (InputStream in = new FileInputStream(file)) {
-                byte[] buffer = new byte[4096];
-                int len;
-                while ((len = in.read(buffer)) > 0) {
-                    zip.write(buffer, 0, len);
-                }
+                if (circuit)
+                    copyCircuit(in, zip);
+                else
+                    in.transferTo(zip);
             }
             addedFiles.add(file);
         }
@@ -131,5 +130,16 @@ public class ExportZipAction extends ToolTipAction {
     private void addToZip(ZipOutputStream zip, String name, String content) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Copies a circuit into the archive. Editors can omit private annotations.
+     *
+     * @param in circuit file
+     * @param out current archive entry
+     * @throws IOException if reading or writing fails
+     */
+    protected void copyCircuit(InputStream in, OutputStream out) throws IOException {
+        in.transferTo(out);
     }
 }

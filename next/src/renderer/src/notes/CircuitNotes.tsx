@@ -1,49 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { core } from '../api'
+import { edit } from '../actions'
 import { toWorld, type Pt, type View } from '../canvas/geometry'
-import { isAutoSaveFile, toast, useStore } from '../store'
+import type { Note, Snapshot } from '../protocol'
 import { NoteEditor } from './NoteEditor'
 import './notes.css'
 
-export type Note = Pt & { text: string; arrow?: Pt }
-type Saved = { notes: Note[]; previous: string | null }
-type Props = { docId: number; file: string | null; view: View; size: { w: number; h: number }; running: boolean }
+type Props = { snapshot: Snapshot; view: View; size: { w: number; h: number }; running: boolean }
 type Drag = { index: number; start: Pt; arrow: boolean; preview?: Note }
 
-export function CircuitNotes({ docId, file, view, size, running }: Props): React.JSX.Element | null {
-  const folder = useStore((s) => s.examplesFolder)
-  const available = isAutoSaveFile(file, folder, true)
-  const [saved, setSaved] = useState<Saved>()
+export function CircuitNotes({ snapshot, view, size, running }: Props): React.JSX.Element | null {
+  const notes = snapshot.notes ?? []
   const [busy, setBusy] = useState(false)
-  const [history, setHistory] = useState<Note[][]>([])
-  const [draft, setDraft] = useState<{ index: number; note: Note }>()
+  const [draft, setDraft] = useState<{ index: number; note: Note; revision: number }>()
   const [drag, setDrag] = useState<Drag>()
   const [hidden, setHidden] = useState(false)
   const [failure, setFailure] = useState('')
-  useEffect(() => {
-    if (!available) return
-    let current = true
-    core<Saved>('notes.read', { docId, file }).then(
-      (data) => { if (current) setSaved(data) },
-      () => { if (current) setFailure(t('notesError')) },
-    )
-    return () => { current = false }
-  }, [available, docId, file])
-
-  async function save(notes: Note[], undo = false): Promise<void> {
-    if (!saved || busy || running) return
+  async function save(next: Note[]): Promise<void> {
+    if (busy || running) return
     setBusy(true)
     setFailure('')
     try {
-      const result = await core<Saved | { conflict: true }>('notes.write', { docId, file, notes, previous: saved.previous })
-      if ('conflict' in result) {
-        setFailure(t('notesConflict'))
-        return
-      }
-      setHistory(undo ? history.slice(0, -1) : [...history.slice(-19), saved.notes])
-      setSaved(result)
-      setDraft(undefined)
+      const result = await edit('doc.notes', { notes: next, revision: draft?.revision ?? snapshot.revision })
+      if (result) setDraft(undefined)
+      else setFailure(t('notesConflict'))
     } catch {
       setFailure(t('notesError'))
     } finally {
@@ -51,7 +31,6 @@ export function CircuitNotes({ docId, file, view, size, running }: Props): React
     }
   }
 
-  const notes = saved?.notes ?? []
   function replace(index: number, note: Note): void {
     const next = notes.slice()
     next[index] = note
@@ -69,7 +48,7 @@ export function CircuitNotes({ docId, file, view, size, running }: Props): React
     return {
       disabled: locked,
       onClick: (e) => {
-        if (!e.detail || !moved.current) setDraft({ index, note: notes[index] })
+        if (!e.detail || !moved.current) setDraft({ revision: snapshot.revision, index, note: notes[index] })
       },
       onPointerDown: (e) => {
         if (e.button !== 0) return
@@ -96,7 +75,7 @@ export function CircuitNotes({ docId, file, view, size, running }: Props): React
     }
   }
 
-  if (running && !notes.length) return null
+  if (running && !notes.length && !draft) return null
   const visible = hidden ? [] : notes.map((n, i) => drag?.index === i && drag.preview ? drag.preview : n)
   return (
     <div className="circuit-notes" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()}
@@ -117,16 +96,15 @@ export function CircuitNotes({ docId, file, view, size, running }: Props): React
         </div>
       ))}
       <div className="note-tools">
-        {!running && <button disabled={busy || (available && !saved)} onClick={() => {
-          if (!available) return toast(t('notesSaveFirst'))
+        {!running && <button disabled={busy || !snapshot.notes} onClick={() => {
           setHidden(false)
-          setDraft({ index: notes.length, note: { text: '', ...world(size.w / 2, size.h / 4) } })
+          setDraft({ revision: snapshot.revision, index: notes.length, note: { text: '', ...world(size.w / 2, size.h / 4) } })
         }}>{t('addNote')}</button>}
         {!!notes.length && <button onClick={() => setHidden(!hidden)}>{hidden ? t('showNotes') : t('hideNotes')}</button>}
-        {!running && !!history.length && <button disabled={busy} onClick={() => void save(history[history.length - 1], true)}>{t('undoNote')}</button>}
+        {!snapshot.notes && <span role="alert">{t('notesError')}</span>}
         {!draft && failure && <span role="alert">{failure}</span>}
       </div>
-      {draft && <NoteEditor initial={draft.note} target={world(size.w / 2, size.h / 2)} busy={locked} failure={failure}
+      {draft && <NoteEditor initial={draft.note} target={world(size.w / 2, size.h / 2)} busy={busy} failure={failure}
         close={() => setDraft(undefined)} apply={(note) => replace(draft.index, note)}
         remove={draft.index < notes.length ? () => void save(notes.filter((_, i) => i !== draft.index)) : undefined}
         copy={(note) => replace(notes.length, { ...note, x: note.x + 20, y: note.y + 40 })} />}

@@ -457,6 +457,8 @@ public final class Sidecar {
         o.put("canUndo", d.getUndo().undoAvailable());
         o.put("canRedo", d.getUndo().redoAvailable());
         o.put("canRevert", d.canRevertToOpened());
+        JSONArray notes = CircuitNotes.read(d.getCircuit());
+        o.put("notes", notes == null ? JSONObject.NULL : notes);
         if (d.getUndo().undoAvailable())
             o.put("undoLabel", d.getUndo().getUndoModification().toString());
         if (d.getUndo().redoAvailable())

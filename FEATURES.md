@@ -91,7 +91,7 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 |---|---|---|
 | Zoom, ganze Schaltung | besser | ⌘0 alles, ⌘1 Originalgröße, ⌘-Scrollen/Pinch um den Zeiger. |
 | Verschieben der Ansicht | besser | Zwei-Finger-Scrollen, Leertaste + Ziehen, mittlere Maustaste. |
-| Notizen | neu | Text und Pfeilspitze ziehen, bearbeiten, kopieren, löschen und separat widerrufen. Nur Digital Next zeigt die Begleitdatei (.dig.notes.json). |
+| Notizen | neu | Text und Pfeilspitze ziehen, bearbeiten, kopieren, löschen und widerrufen. Die .dig-Datei enthält die Notizen. Digital v0.31 behält sie beim Speichern. Nur Digital Next zeigt sie an. |
 | Raster | gleich | Einstellung "Raster" schaltet es ab. |
 | Präsentationsmodus | gleich | ⇧⌘P. |
 | Bauteilbaum | besser | Palette immer da und durchsuchbar. |
