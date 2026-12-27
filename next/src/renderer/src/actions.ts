@@ -1,7 +1,7 @@
 import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
-import { answerInTime, closeTabs, editsAnswered, hasPendingEdit, trackEdit } from './tabEdits'
-import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
+import type { LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
 
@@ -25,6 +25,12 @@ const pending = new Set<Promise<unknown>>()
 export function run(p: Promise<unknown>): void {
   pending.add(p)
   p.catch(report).finally(() => pending.delete(p))
+}
+
+/** Runs an edit like run(). Resolves to false if it was refused or failed; the user then sees why. */
+export function accepted(edit: Promise<unknown>): Promise<boolean> {
+  run(edit)
+  return edit.then(Boolean, () => false)
 }
 
 /** Resolves when every action started with run() has finished and the result is drawn. */
@@ -75,7 +81,8 @@ export function applySnapshot(s: Snapshot, selection?: Selection): void {
   cacheItems(s.wires)
   useStore.getState().setDoc(s.docId, (d) => ({
     snapshot: s,
-    selection: selection ?? clampSelection(d.selection, s),
+    // Removed or reordered parts: the selected indices can mean other parts.
+    selection: selection ?? (s.numbering > d.snapshot.version ? EMPTY_SEL : clampSelection(d.selection, s)),
     error: null,
   }))
 }
@@ -89,7 +96,9 @@ function clampSelection(sel: Selection, s: Snapshot): Selection {
 
 /**
  * Sends an edit to the core and shows the result. The user can select something else before the
- * answer comes, and that stays selected. Give `selection` only if the edit removes or renumbers parts.
+ * answer comes, and that stays selected.
+ * Parts in `params` are indices. The version tells the core which circuit they belong to, and it
+ * refuses them if an earlier edit has removed or reordered parts. The result is then null.
  */
 export async function edit(method: string, params: Record<string, unknown>, selection?: Selection, d = activeDoc()): Promise<Snapshot | null> {
   if (!d) return null
@@ -98,7 +107,11 @@ export async function edit(method: string, params: Record<string, unknown>, sele
     return null
   }
   return trackEdit(d.id, async () => {
-    const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
+    const s = await core<Snapshot | Outdated | null>(method, { docId: d.id, version: d.snapshot.version, ...params })
+    if (s && 'outdated' in s) {
+      toast(t('editOutdated'), 'error')
+      return null
+    }
     if (s) applySnapshot(s, selection)
     return s
   })
@@ -185,8 +198,6 @@ export async function redo(): Promise<void> {
   await edit('doc.redo', {}, EMPTY_SEL)
 }
 
-const isEmpty = (s: Selection): boolean => s.elements.length === 0 && s.wires.length === 0
-
 export async function deleteSelection(): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
@@ -205,23 +216,28 @@ export async function nudgeSelection(dx: number, dy: number): Promise<void> {
   await edit('doc.move', { ...d.selection, dx, dy })
 }
 
+/**
+ * The clipboard text of the selected parts, or null with a message. A core that is busy for long
+ * counts as a failure, so that a late answer does not change the clipboard or start the delete of Cut.
+ */
+export async function selectionText(d: DocState): Promise<string | null> {
+  const r = await answerInTime(core<{ text: string | null } | Outdated>('doc.copy', { docId: d.id, version: d.snapshot.version, ...d.selection }))
+  if (r && 'text' in r) return r.text
+  toast(t(r ? 'editOutdated' : 'coreBusy'), 'error')
+  return null
+}
+
 export async function copySelection(cut = false): Promise<void> {
-  const pressed = activeDoc()
-  if (!pressed || isEmpty(pressed.selection)) return
-  const { selection } = pressed
-  // An edit on its way, such as a typed label, makes a new version. Cut must start from that one.
-  await editsAnswered([pressed.id])
-  const d = useStore.getState().docs.find((doc) => doc.id === pressed.id)
-  // An edit that removes or renumbers parts clears the selection. Its old numbers are then wrong.
-  if (!d || isEmpty(d.selection)) return
-  const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...selection })
-  if (!r.text) return
-  await dn.writeClipboard(r.text)
+  const d = activeDoc()
+  if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
+  const text = await selectionText(d)
+  if (!text) return
+  await dn.writeClipboard(text)
   if (!cut) return toast(t('copied'))
 
   const source = useStore.getState().docs.find((doc) => doc.id === d.id)
-  if (!source || source.sim || source.snapshot.version !== d.snapshot.version) return
-  await edit('doc.delete', { version: d.snapshot.version, ...selection }, EMPTY_SEL, source)
+  if (!source || source.sim) return
+  await edit('doc.delete', { version: d.snapshot.version, ...d.selection }, EMPTY_SEL, source)
 }
 
 export function selectAll(): void {

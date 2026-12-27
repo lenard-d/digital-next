@@ -1,14 +1,14 @@
-import { beforeEach, expect, it, vi } from 'vitest'
-import { copySelection, edit, nudgeSelection } from './actions'
-import { core } from './api'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { copySelection, deleteSelection, edit, nudgeSelection, revertToOpened } from './actions'
+import { core, dn } from './api'
 import type { Snapshot } from './protocol'
 import { activeDoc, useStore, type Selection } from './store'
 
 vi.mock('./api', () => ({ core: vi.fn(), dn: { writeClipboard: vi.fn() } }))
 
 const part = (): Snapshot['elements'][number] => ({ k: 'k', name: 'And', x: 0, y: 0, box: [0, 0, 9, 9], pins: [] }) as unknown as Snapshot['elements'][number]
-const circuit = (version: number): Snapshot =>
-  ({ docId: 1, version, file: null, modified: false, elements: [part(), part()], wires: [] }) as unknown as Snapshot
+const circuit = (version: number, numbering = 0): Snapshot =>
+  ({ docId: 1, version, numbering, file: null, modified: false, elements: [part(), part()], wires: [] }) as unknown as Snapshot
 const A: Selection = { elements: [0], wires: [] }
 const B: Selection = { elements: [1], wires: [] }
 
@@ -21,6 +21,7 @@ function holdAnswer(answer: Snapshot): () => void {
   return () => finish()
 }
 
+afterEach(() => void vi.useRealTimers())
 beforeEach(() => {
   vi.resetAllMocks()
   useStore.setState(useStore.getInitialState())
@@ -45,5 +46,41 @@ it('cuts the selected part when an earlier edit is answered late', async () => {
   const cut = copySelection(true)
   answer()
   await Promise.all([text, cut])
-  expect(core).toHaveBeenLastCalledWith('doc.delete', { docId: 1, version: 2, elements: [1], wires: [] })
+  expect(core).toHaveBeenLastCalledWith('doc.delete', { docId: 1, version: 1, elements: [1], wires: [] })
+})
+
+it('selects nothing after a revert, because the numbers of the parts are new', async () => {
+  useStore.getState().setDoc(1, (d) => ({ snapshot: { ...d.snapshot, canRevert: true } }))
+  const answer = holdAnswer(circuit(2, 2))
+  const revert = revertToOpened()
+  select(B)
+  answer()
+  await revert
+  expect(activeDoc()?.selection).toEqual({ elements: [], wires: [] })
+})
+
+it('sends each action with the version that its part numbers belong to', async () => {
+  const answer = holdAnswer(circuit(2, 2))
+  const first = deleteSelection()
+  select(B)
+  vi.mocked(core).mockResolvedValue({ outdated: true })
+  const refused = nudgeSelection(20, 0)
+  expect(core).toHaveBeenLastCalledWith('doc.move', expect.objectContaining({ version: 1, elements: [1] }))
+  answer()
+  await Promise.all([first, refused])
+  expect(activeDoc()?.snapshot.version).toBe(2)
+  expect(useStore.getState().toasts).toHaveLength(1)
+})
+
+it('Cut gives up when the core is busy, and a late answer deletes nothing', async () => {
+  vi.useFakeTimers()
+  let late = (_: { text: string }): void => {}
+  vi.mocked(core).mockReturnValueOnce(new Promise((resolve) => { late = resolve }))
+  const cut = copySelection(true)
+  await vi.advanceTimersByTimeAsync(5000)
+  await cut
+  late({ text: 'part' })
+  await vi.runAllTimersAsync()
+  expect(core).toHaveBeenCalledTimes(1)
+  expect(dn.writeClipboard).not.toHaveBeenCalled()
 })

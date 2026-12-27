@@ -1,4 +1,7 @@
+import { dn } from './api'
+import { toast, useStore } from './store'
 import { sendTypedText } from './textDraft'
+import { t } from '../../shared/i18n'
 
 /**
  * Edits that a tab has sent to the core, for circuits and state machines.
@@ -30,11 +33,6 @@ export function hasPendingEdit(tabId: number): boolean {
   return [...pendingEdits.values()].includes(tabId)
 }
 
-/** Resolves when the core has answered or refused all edits that the tabs have sent until now. */
-export async function editsAnswered(tabIds: number[]): Promise<void> {
-  await Promise.allSettled([...pendingEdits].filter(([, id]) => tabIds.includes(id)).map(([edit]) => edit))
-}
-
 /** Resolves with the answer of the core, or with undefined if a close should not wait longer. */
 export function answerInTime<T>(answer: Promise<T>): Promise<T | undefined> {
   return Promise.race([answer, new Promise<undefined>((resolve) => setTimeout(resolve, CLOSE_WAIT_MS, undefined))])
@@ -45,11 +43,18 @@ export function answerInTime<T>(answer: Promise<T>): Promise<T | undefined> {
  * the tabs again and return false if they stay open. New edits are refused until then.
  */
 export async function closeTabs(tabIds: number[], close: () => Promise<boolean>): Promise<boolean> {
-  sendTypedText()
+  // Fields belong to the active tab.
+  const { activeId } = useStore.getState()
+  const textAccepted = activeId !== null && tabIds.includes(activeId) ? sendTypedText() : Promise.resolve(true)
   for (const id of tabIds) closingTabs.add(id)
   let closed = false
   try {
-    await answerInTime(editsAnswered(tabIds))
+    await answerInTime(Promise.allSettled([...pendingEdits].filter(([, id]) => tabIds.includes(id)).map(([edit]) => edit)))
+    // Refused text is only in the field. It cannot be saved, so only "Don't Save" closes the tab.
+    if ((await answerInTime(textAccepted)) === false && (await dn.unsavedDialog(t('refusedText'))) !== 'discard') {
+      toast(t('refusedText'), 'error')
+      return false
+    }
     closed = await close()
     return closed
   } finally {

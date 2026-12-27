@@ -174,8 +174,10 @@ public final class EditTools {
                 names.add(arr.getString(i));
             if (kind.equals("measurements"))
                 d.modify(new ModifyMeasurementOrdering(names));
-            else
+            else {
                 d.modify(new Reorder(kind, names, Lang.get(kind.equals("inputs") ? "menu_orderInputs" : "menu_orderOutputs")));
+                d.partsRenumbered();
+            }
             return sidecar.snapshot(d);
         });
     }

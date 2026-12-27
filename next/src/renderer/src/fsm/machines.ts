@@ -1,6 +1,6 @@
 import { core, dn } from '../api'
 import { autoSaves, toast, useStore, type MachineTab } from '../store'
-import type { Fsm, TruthTableResult } from '../protocol'
+import type { Fsm, Outdated, TruthTableResult } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from '../tabEdits'
 
@@ -26,15 +26,21 @@ export async function openMachine(path: string | null): Promise<void> {
   if (path) await dn.addRecent(path)
 }
 
-/** Runs a sidecar call that changes the machine and shows the result. */
-export async function machineCall(m: MachineTab, method: string, params: Record<string, unknown> = {}): Promise<void> {
-  await trackEdit(m.id, async () => {
-    const fsm = await core<Fsm>(method, { fsmId: m.fsm.fsmId, ...params })
+/** Runs a sidecar call that changes the machine and shows the result. Returns false if it was refused. */
+export async function machineCall(m: MachineTab, method: string, params: Record<string, unknown> = {}): Promise<boolean> {
+  const changed = await trackEdit(m.id, async () => {
+    const fsm = await core<Fsm | Outdated>(method, { fsmId: m.fsm.fsmId, version: m.fsm.version, ...params })
+    if ('outdated' in fsm) {
+      toast(t('editOutdated'), 'error')
+      return false
+    }
     useStore.getState().setMachine(m.id, () => ({ fsm }))
+    return true
   })
+  return changed === true
 }
 
-export const machineEdit = (m: MachineTab, op: string, params: Record<string, unknown>): Promise<void> =>
+export const machineEdit = (m: MachineTab, op: string, params: Record<string, unknown>): Promise<boolean> =>
   machineCall(m, 'fsm.edit', { op, ...params })
 
 export async function saveMachine(m: MachineTab, as = false): Promise<boolean> {

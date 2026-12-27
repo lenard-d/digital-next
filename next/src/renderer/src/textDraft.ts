@@ -1,17 +1,91 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useReducer, useState } from 'react'
 
-/** Sends the text of each mounted field, if the user typed something that is not sent yet. */
-const senders = new Set<() => void>()
+/** False if the text was refused. A promise if the core has to answer first. */
+export type Accepted = boolean | Promise<boolean>
+
+/** The drafts of all mounted fields. */
+const drafts = new Set<TextDraft>()
 
 /**
  * Sends typed text now. A command calls this first, because the field can keep the focus
  * (menu, shortcut) and then does not send its text by itself.
+ * Resolves to false if a field shows text that was refused.
  */
-export function sendTypedText(): void {
-  for (const send of [...senders]) send()
+export async function sendTypedText(): Promise<boolean> {
+  const accepted = await Promise.all([...drafts].map((d) => d.send()))
+  return !accepted.includes(false)
 }
 
-type Draft = { draft: string; setDraft: (text: string) => void; send: () => void; reset: () => void }
+/** The text in a field. Newer typed text always wins over an answer of the core that comes later. */
+export class TextDraft {
+  text: string
+  /** Set by the field on each render, so the text goes to the part that the field shows. */
+  onSend: (text: string) => Accepted = () => true
+  /** True if the user typed since the last send. */
+  private typed = false
+  /** Text sent last, until the core shows it as its value. */
+  private sent: string | null = null
+  private waiting = false
+  private accepted: Accepted = true
+
+  constructor(
+    private value: string,
+    private readonly changed: () => void = () => {},
+  ) {
+    this.text = value
+  }
+
+  /** Call when the field appears, and the returned function when it disappears. */
+  mount(): () => void {
+    drafts.add(this)
+    return () => {
+      drafts.delete(this)
+      void this.send()
+    }
+  }
+
+  type(text: string): void {
+    this.typed = true
+    this.text = text
+    this.changed()
+  }
+
+  /** Drops the typed text. */
+  reset(): void {
+    this.typed = false
+    this.accepted = true
+    this.text = this.value
+    this.changed()
+  }
+
+  /** The core has a new value. It is shown unless the user has newer text. */
+  receive(value: string): void {
+    if (value === this.value) return
+    this.value = value
+    if (value === this.sent || !this.waiting) this.sent = null
+    if (!this.typed && this.sent === null) this.reset()
+  }
+
+  /** Sends typed text once. Returns if the text in the field was accepted. */
+  send(): Accepted {
+    if (this.typed) {
+      this.typed = false
+      // The core may still work on an earlier text, so going back to the old value is a change, too.
+      if (this.text !== (this.sent ?? this.value)) this.submit()
+    }
+    return this.accepted
+  }
+
+  private submit(): void {
+    this.sent = this.text
+    this.waiting = true
+    const answer = Promise.resolve(this.onSend(this.text))
+    this.accepted = answer
+    void answer.then(() => {
+      if (this.accepted === answer) this.waiting = false
+    })
+  }
+}
 
 /**
  * Keeps typed text local until the user finishes it, so one edit is one undo step.
@@ -19,34 +93,13 @@ type Draft = { draft: string; setDraft: (text: string) => void; send: () => void
  * the user clicked another tab, the text goes to the part that the field belonged to.
  * Give fields of different parts different React keys, so they do not share a draft.
  */
-export function useTextDraft(value: string, onSend: (text: string) => void): Draft {
-  const [draft, setText] = useState(value)
-  /** Text that is on its way or was refused. It is not sent again until the user changes it. */
-  const sent = useRef<string | null>(null)
-
-  const setDraft = (text: string): void => {
-    sent.current = null
-    setText(text)
-  }
-  const send = (): void => {
-    if (draft === value || draft === sent.current) return
-    sent.current = draft
-    onSend(draft)
-  }
-
-  const latest = useRef(send)
+export function useTextDraft(value: string, onSend: (text: string) => Accepted): TextDraft {
+  const [, render] = useReducer((n: number) => n + 1, 0)
+  const [draft] = useState(() => new TextDraft(value, render))
   useLayoutEffect(() => {
-    latest.current = send
+    draft.onSend = onSend
   })
-  useLayoutEffect(() => setDraft(value), [value])
-  useLayoutEffect(() => {
-    const sendLatest = (): void => latest.current()
-    senders.add(sendLatest)
-    return () => {
-      senders.delete(sendLatest)
-      sendLatest()
-    }
-  }, [])
-
-  return { draft, setDraft, send, reset: () => setDraft(value) }
+  useLayoutEffect(() => draft.receive(value), [value])
+  useLayoutEffect(() => draft.mount(), [])
+  return draft
 }

@@ -2,7 +2,7 @@ import { allCommands, type CommandId } from '../../shared/commands'
 import {
   applySnapshot, edit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
-  revertToOpened, runTests, save, selectAll, settled, simCall, startSim, stopSim, undo,
+  revertToOpened, runTests, save, selectAll, selectionText, settled, simCall, startSim, stopSim, undo,
 } from './actions'
 import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
@@ -36,7 +36,7 @@ export const menuCommandsDoneCount = (): number => menuCommandsDone
 /** Runs a command from the menu, the command palette or a shortcut. */
 export function runCommand(id: CommandId | string, arg?: unknown): void {
   // Undo and redo in a text field change only the text, so it stays open.
-  if (!((id === 'undo' || id === 'redo') && editingText())) sendTypedText()
+  if (!((id === 'undo' || id === 'redo') && editingText())) void sendTypedText()
   const st = useStore.getState()
   const d = activeDoc()
   // Context menu items carry an argument after a colon.
@@ -107,8 +107,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       return run(
         (async () => {
           if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-          const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...d.selection })
-          if (r.text) await beginPaste(r.text)
+          const text = await selectionText(d)
+          if (text) await beginPaste(text)
         })(),
       )
     case 'delete': return run(deleteSelection())

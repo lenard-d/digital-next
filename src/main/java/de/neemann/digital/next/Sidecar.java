@@ -138,13 +138,30 @@ public final class Sidecar {
             Handler h = handlers.get(method);
             if (h == null)
                 throw new IllegalArgumentException("unknown method: " + method);
-            Object result = h.handle(params);
+            Object result = isOutdated(params) ? outdated() : h.handle(params);
             protocol.result(id, result);
         } catch (Throwable e) {
             StringWriter sw = new StringWriter();
             e.printStackTrace(new PrintWriter(sw));
             protocol.error(id, ErrorText.of(e), sw.toString());
         }
+    }
+
+    /**
+     * The interface sends the version that its part indices belong to. If parts were removed or
+     * reordered since, for example by a request that was still waiting, the indices can mean other parts.
+     */
+    private boolean isOutdated(JSONObject p) {
+        DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
+        boolean namesParts = p.optInt("element", -1) >= 0 || !selection(p).isEmpty();
+        return d != null && namesParts && p.has("version") && p.getInt("version") < d.getNumbering();
+    }
+
+    /**
+     * @return the answer to a request that was refused because its indices are too old
+     */
+    static JSONObject outdated() {
+        return new JSONObject().put("outdated", true);
     }
 
     /**
@@ -229,9 +246,6 @@ public final class Sidecar {
         });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);
-            // An earlier queued edit can change the indices before Cut reaches us.
-            if (p.has("version") && p.getInt("version") != d.getVersion())
-                return JSONObject.NULL;
             d.deleteSelection(selection(p));
             return snapshot(d);
         });
@@ -450,6 +464,7 @@ public final class Sidecar {
     JSONObject snapshot(DocumentSession d) {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
+        o.put("numbering", d.getNumbering());
         o.put("version", d.getVersion());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());

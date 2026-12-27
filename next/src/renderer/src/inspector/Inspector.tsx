@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronIcon } from '../shell/Icon'
 import { core } from '../api'
-import { edit, openPath, run } from '../actions'
+import { accepted, edit, openPath, run } from '../actions'
 import type { AttrInfo, AttrsResult } from '../protocol'
 import type { DocState } from '../store'
 import { AttrEditor } from './editors'
@@ -44,9 +44,8 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
     return () => window.removeEventListener('dn-inspector-focus', focus)
   }, [])
 
-  const apply = (key: string, value: unknown): void => {
-    run(edit('doc.setAttrs', { element: target, values: { [key]: value } }, undefined, doc))
-  }
+  const apply = (key: string, value: unknown): Promise<boolean> =>
+    accepted(edit('doc.setAttrs', { element: target, values: { [key]: value } }, undefined, doc))
 
   // Each part has its own fields, so text that was refused does not stay for the next part.
   const part = `${doc.id}-${target}`
@@ -109,7 +108,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
   )
 }
 
-function Row({ a, onChange }: { a: AttrInfo; onChange: (key: string, value: unknown) => void }): React.JSX.Element {
+function Row({ a, onChange }: { a: AttrInfo; onChange: (key: string, value: unknown) => Promise<boolean> }): React.JSX.Element {
   const id = `attr-${a.key}`
   const inline = a.type === 'bool'
   return (
