@@ -21,6 +21,8 @@ import de.neemann.digital.draw.graphics.GraphicMinMax;
 import de.neemann.digital.draw.graphics.TransformRotate;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
+import de.neemann.digital.draw.library.ElementNotFoundException;
+import de.neemann.digital.draw.library.ElementTypeDescriptionCustom;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.gui.Settings;
 import de.neemann.digital.gui.components.CircuitComponent;
@@ -41,6 +43,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 import static de.neemann.digital.draw.shapes.GenericShape.SIZE;
@@ -293,16 +296,48 @@ public final class DocumentSession {
     }
 
     /**
-     * Called when another document saved a file. If this circuit uses it as a subcircuit,
-     * the next render shows the new version.
+     * Called when another document saved a file. The library always gets the new version.
+     * If this circuit uses the file as a subcircuit, the next render shows it.
      *
      * @param saved the saved file
+     * @return true if this circuit uses the file and has to be rendered again
      * @throws IOException IOException
      */
-    public void fileSaved(File saved) throws IOException {
+    public boolean fileSaved(File saved) throws IOException {
+        boolean used = usesFile(getCircuit(), saved.getName(), new HashSet<>());
         library.invalidateElement(saved);
+        if (!used)
+            return false;
         getCircuit().clearState();
         version++;
+        return true;
+    }
+
+    /**
+     * Checks if a circuit uses a file directly or through its subcircuits. Only names are
+     * compared, as in the library. In doubt the answer is true: a generic circuit can choose
+     * its subcircuits by code, and a subcircuit that can not be read can contain anything.
+     */
+    private boolean usesFile(Circuit circuit, String fileName, HashSet<String> visited) {
+        if (circuit.getAttributes().get(Keys.IS_GENERIC))
+            return true;
+        for (VisualElement ve : circuit.getElements()) {
+            // Some old files store a path.
+            String name = new File(ve.getElementName().replace('\\', '/')).getName();
+            if (name.equalsIgnoreCase(fileName))
+                return true;
+            if (!visited.add(name))
+                continue;
+            try {
+                ElementTypeDescription type = library.getElementType(ve.getElementName(), ve.getElementAttributes());
+                if (type instanceof ElementTypeDescriptionCustom
+                        && usesFile(((ElementTypeDescriptionCustom) type).getCircuit(), fileName, visited))
+                    return true;
+            } catch (ElementNotFoundException e) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
