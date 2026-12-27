@@ -75,3 +75,9 @@
   width: 8em;
   margin-left: var(--space-2);
 }
+.simulating .note-tools {
+  top: 12px;
+  bottom: auto;
+  left: 12px;
+  right: auto;
+}

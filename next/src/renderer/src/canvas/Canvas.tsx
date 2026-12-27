@@ -618,6 +618,8 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       onWheel={onWheel}
       onContextMenu={onContextMenu}
     >
+      {!presentation && <CircuitNotes key={JSON.stringify([doc.id, doc.snapshot.file])} docId={doc.id}
+        file={doc.snapshot.file} view={view} size={size} running={!!sim} />}
       <svg className="canvas-svg" width={size.w} height={size.h}>
         <defs>
           <pattern
@@ -657,8 +659,6 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
         </g>
       </svg>
       {empty && !sim && <EmptyState />}
-      {!presentation && <CircuitNotes key={JSON.stringify([doc.id, doc.snapshot.file])} docId={doc.id}
-        file={doc.snapshot.file} view={view} size={size} running={!!sim} />}
       {editValue && (
         <InputPopover
           value={editValue}
