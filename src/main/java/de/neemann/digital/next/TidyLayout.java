@@ -26,8 +26,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.function.ToIntFunction;
 
 import static de.neemann.digital.draw.shapes.GenericShape.SIZE;
 
@@ -45,130 +43,137 @@ final class TidyLayout implements Modification<Circuit> {
         if (source.getAttributes().get(Keys.LOCKED_MODE))
             throw new PinException("Locked");
         Circuit copy = source.createDeepCopy();
-        List<VisualElement> parts = selection.isEmpty() ? copy.getElements() : selection.getElements(copy);
-        List<VisualElement> candidates = new ArrayList<>();
-        for (VisualElement part : parts)
-            if (!Circuit.isHiddenInPresentationMode(part) && part.getPins().size() > 0)
-                candidates.add(part);
-
-        Map<Integer, Integer> columns = align(candidates, p -> p.getPos().x);
-        Map<Integer, Integer> rows = align(candidates, p -> p.getPos().y);
-        Map<Vector, Vector> moves = new HashMap<>();
-        for (VisualElement part : candidates) {
-            Vector pos = part.getPos();
-            Vector target = CircuitComponent.raster(new Vector(columns.get(pos.x), rows.get(pos.y)));
-            if (!pos.equals(target)) {
-                Vector delta = target.sub(pos);
-                for (Pin pin : part.getPins())
-                    moves.put(pin.getPos(), pin.getPos().add(delta));
-                part.setPos(target);
-            }
+        Set<VisualElement> selectedParts = new HashSet<>(selection.getElements(copy));
+        Set<Wire> selectedWires = new HashSet<>(selection.getWires(copy));
+        Map<Vector, List<Wire>> links = new HashMap<>();
+        for (Wire w : copy.getWires()) {
+            links.computeIfAbsent(w.p1, k -> new ArrayList<>()).add(w);
+            links.computeIfAbsent(w.p2, k -> new ArrayList<>()).add(w);
         }
-        Set<Wire> selected = new HashSet<>(selection.getWires(copy));
-        Set<Vector> fixedPins = new HashSet<>();
-        for (VisualElement part : source.getElements())
-            for (Pin pin : part.getPins())
-                fixedPins.add(pin.getPos());
-        for (Wire w : copy.getWires())
-            if (selection.isEmpty() || selected.contains(w)) {
-                snapFreeEnd(w.p1, fixedPins, moves);
-                snapFreeEnd(w.p2, fixedPins, moves);
-            }
-        List<Wire> routed = new ArrayList<>();
-        Set<Vector> occupied = new HashSet<>();
+        Map<Vector, List<VisualElement>> pins = new HashMap<>();
         for (VisualElement part : copy.getElements())
             for (Pin pin : part.getPins())
-                occupied.add(pin.getPos());
-        for (Wire w : copy.getWires()) {
-            occupied.add(moves.getOrDefault(w.p1, w.p1));
-            occupied.add(moves.getOrDefault(w.p2, w.p2));
-        }
-        boolean changed = !moves.isEmpty();
-        for (Wire w : copy.getWires()) {
-            Vector a = moves.getOrDefault(w.p1, w.p1);
-            Vector b = moves.getOrDefault(w.p2, w.p2);
-            boolean attached = moves.containsKey(w.p1) || moves.containsKey(w.p2);
-            if (a.equals(b))
-                throw new PinException("Collapsed wire");
-            if (a.x != b.x && a.y != b.y && (attached || selection.isEmpty() || selected.contains(w))) {
-                Vector corner = new Vector(b.x, a.y);
-                if (occupied.contains(corner))
-                    corner = new Vector(a.x, b.y);
-                if (!occupied.add(corner))
-                    throw new PinException("Occupied corner");
-                routed.add(new Wire(a, corner));
-                routed.add(new Wire(corner, b));
+                pins.computeIfAbsent(pin.getPos(), k -> new ArrayList<>()).add(part);
+
+        // Only shorten unbranched paths. Never re-route the straight wires of a neighbouring gate.
+        Set<Wire> visited = new HashSet<>();
+        boolean changed = false;
+        for (VisualElement part : copy.getElements()) {
+            for (Pin pin : part.getPins()) {
+                Vector start = pin.getPos();
+                List<Wire> adjacent = links.get(start);
+                if (adjacent == null || adjacent.size() != 1)
+                    continue;
+                List<Wire> path = new ArrayList<>();
+                Vector end = start;
+                Wire next = adjacent.get(0);
+                while (visited.add(next)) {
+                    path.add(next);
+                    end = end.equals(next.p1) ? next.p2 : next.p1;
+                    List<Wire> pair = links.get(end);
+                    if (pins.containsKey(end) || pair.size() != 2)
+                        break;
+                    next = pair.get(0) == next ? pair.get(1) : pair.get(0);
+                }
+                if (path.isEmpty() || start.equals(end) || !pins.containsKey(end) || links.get(end).size() != 1)
+                    continue;
+                VisualElement other = pins.get(end).get(0);
+                boolean moveStart = selection.isEmpty() || selectedParts.contains(part);
+                boolean moveEnd = selection.isEmpty() || selectedParts.contains(other);
+                if (!moveStart && !moveEnd && !selectedWires.containsAll(path))
+                    continue;
+                if (start.x == end.x || start.y == end.y) {
+                    if (path.size() == 1 || !clear(copy, path, start, end, null))
+                        continue;
+                } else if (moveEnd && movable(pins, end) && straighten(copy, path, start, end, other)) {
+                    end = other.getPins().get(0).getPos();
+                } else if (moveStart && movable(pins, start) && straighten(copy, path, end, start, part)) {
+                    start = part.getPins().get(0).getPos();
+                } else
+                    continue;
+                copy.getWires().removeAll(new HashSet<>(path));
+                copy.getWires().add(new Wire(start, end));
                 changed = true;
-            } else
-                routed.add(new Wire(a, b));
+            }
         }
         if (!changed)
             return null;
-        checkPartSpacing(source, copy);
-        // Reject new junctions even on loose wires, before Digital merges straight segments.
-        Set<Vector> original = new HashSet<>(fixedPins);
-        for (Wire wire : source.getWires()) {
-            original.add(wire.p1);
-            original.add(wire.p2);
-        }
-        Set<Vector> destinations = new HashSet<>();
-        for (Vector point : original)
-            if (!destinations.add(moves.getOrDefault(point, point)))
-                throw new PinException("Joined endpoints");
-        checkPoints(occupied, routed);
-        copy.getWires().clear();
-        copy.getWires().addAll(routed);
         copy.elementsMoved();
-        Set<Vector> pins = new HashSet<>();
-        for (VisualElement part : copy.getElements())
-            for (Pin pin : part.getPins())
-                pins.add(pin.getPos());
-        checkPoints(pins, copy.getWires());
+        if (!improves(source, copy))
+            return null;
         if (!connections(source).equals(connections(copy)))
             throw new PinException("Connections changed");
         return new TidyLayout(label, copy);
     }
 
-    private static void snapFreeEnd(Vector point, Set<Vector> pins, Map<Vector, Vector> moves) {
-        Vector snapped = CircuitComponent.raster(point);
-        if (!point.equals(snapped) && !pins.contains(point))
-            moves.put(point, snapped);
+    private static boolean movable(Map<Vector, List<VisualElement>> pins, Vector point) {
+        List<VisualElement> parts = pins.get(point);
+        return parts.size() == 1 && parts.get(0).getPins().size() == 1;
     }
 
-    private static void checkPartSpacing(Circuit source, Circuit copy) throws PinException {
-        for (int i = 0; i < copy.getElements().size(); i++) {
-            VisualElement moved = copy.getElements().get(i);
-            if (moved.getPos().equals(source.getElements().get(i).getPos()))
+    private static boolean straighten(Circuit circuit, List<Wire> path, Vector fixed, Vector end, VisualElement part) {
+        Vector delta = fixed.sub(end);
+        boolean horizontal = Math.abs(delta.x) > Math.abs(delta.y);
+        Vector shift = horizontal ? new Vector(0, delta.y) : new Vector(delta.x, 0);
+        if (Math.abs((long) shift.x) + Math.abs((long) shift.y) > 2 * SIZE)
+            return false;
+        Vector old = part.getPos();
+        Vector target = CircuitComponent.raster(old.add(shift));
+        Vector dest = end.add(target.sub(old));
+        if (Math.hypot((double) dest.x - fixed.x, (double) dest.y - fixed.y)
+                > Math.hypot((double) end.x - fixed.x, (double) end.y - fixed.y))
+            return false;
+        if (dest.equals(fixed) || (horizontal ? dest.y != fixed.y : dest.x != fixed.x))
+            return false;
+        part.setPos(target);
+        if (clear(circuit, path, fixed, dest, part))
+            return true;
+        part.setPos(old);
+        return false;
+    }
+
+    // Leave the path alone if the shortcut or the moved body touches another part or wire endpoint.
+    private static boolean clear(Circuit circuit, List<Wire> path, Vector a, Vector b, VisualElement moved) {
+        Wire direct = new Wire(a, b);
+        GraphicMinMax box = moved == null ? null : moved.getMinMax(false);
+        for (VisualElement part : circuit.getElements()) {
+            for (Pin pin : part.getPins()) {
+                Vector p = pin.getPos();
+                if (!p.equals(a) && !p.equals(b) && direct.isPosOnWire(p))
+                    return false;
+            }
+            if (Circuit.isHiddenInPresentationMode(part))
                 continue;
-            GraphicMinMax a = moved.getMinMax(false);
-            for (VisualElement other : copy.getElements()) {
-                if (moved == other || Circuit.isHiddenInPresentationMode(other))
-                    continue;
-                GraphicMinMax b = other.getMinMax(false);
-                if (a.getMin().x < b.getMax().x && b.getMin().x < a.getMax().x
-                        && a.getMin().y < b.getMax().y && b.getMin().y < a.getMax().y)
-                    throw new PinException("Parts overlap");
+            GraphicMinMax bounds = part.getMinMax(false);
+            if (box != null && part != moved && intersects(bounds, box.getMin(), box.getMax()))
+                return false;
+            if (intersects(bounds, a, b)) {
+                boolean endpoint = false;
+                for (Pin pin : part.getPins())
+                    if (pin.getPos().equals(a) || pin.getPos().equals(b))
+                        endpoint = true;
+                if (!endpoint || intersects(bounds, inset(a, b), inset(b, a)))
+                    return false;
             }
         }
+        for (Wire w : circuit.getWires()) {
+            if (path.contains(w))
+                continue;
+            if (direct.contains(w.p1, 1) || direct.contains(w.p2, 1)
+                    || box != null && intersects(box, w.p1, w.p2))
+                return false;
+        }
+        return true;
     }
 
-    // Keep established rows. Only pull an isolated coordinate one grid step toward a neighbour.
-    private static Map<Integer, Integer> align(List<VisualElement> parts, ToIntFunction<VisualElement> axis) {
-        Map<Integer, Integer> counts = new HashMap<>();
-        for (VisualElement part : parts)
-            counts.merge(axis.applyAsInt(part), 1, Integer::sum);
-        Map<Integer, Integer> targets = new HashMap<>();
-        for (int p : new TreeSet<>(counts.keySet())) {
-            int target = p;
-            if (counts.get(p) == 1) {
-                if (counts.getOrDefault(p + SIZE, 0) > 1)
-                    target = p + SIZE;
-                else if (targets.getOrDefault(p - SIZE, p) == p - SIZE)
-                    target = p - SIZE;
-            }
-            targets.put(p, target);
-        }
-        return targets;
+    // Ignore only the pin marker at the two ends.
+    private static Vector inset(Vector a, Vector b) {
+        return a.add(Integer.compare(b.x, a.x) * 6, Integer.compare(b.y, a.y) * 6);
+    }
+
+    private static boolean intersects(GraphicMinMax box, Vector a, Vector b) {
+        return Math.min(a.x, b.x) <= box.getMax().x && Math.max(a.x, b.x) >= box.getMin().x
+                && Math.min(a.y, b.y) <= box.getMax().y && Math.max(a.y, b.y) >= box.getMin().y;
     }
 
     /** Pin ordinals are stable because tidy never changes parts, pin order or attributes. */
@@ -195,33 +200,20 @@ final class TidyLayout implements Modification<Circuit> {
         return groups;
     }
 
-    private static void checkPoints(Set<Vector> pins, List<Wire> wires) throws PinException {
-        Map<Integer, TreeSet<Integer>> rows = new HashMap<>();
-        Map<Integer, TreeSet<Integer>> columns = new HashMap<>();
-        for (Vector p : pins) {
-            rows.computeIfAbsent(p.y, k -> new TreeSet<>()).add(p.x);
-            columns.computeIfAbsent(p.x, k -> new TreeSet<>()).add(p.y);
+    // A replacement is one straight segment. It cannot add bends at its two unbranched terminals.
+    private static boolean improves(Circuit before, Circuit after) {
+        int segments = before.getWires().size() - after.getWires().size();
+        int diagonals = 0;
+        double length = 0;
+        for (Wire w : before.getWires()) {
+            if (w.p1.x != w.p2.x && w.p1.y != w.p2.y) diagonals++;
+            length += Math.hypot((double) w.p1.x - w.p2.x, (double) w.p1.y - w.p2.y);
         }
-        for (Wire wire : wires) {
-            Vector a = wire.p1;
-            Vector b = wire.p2;
-            if (a.x == b.x)
-                checkSpan(columns.get(a.x), a.y, b.y);
-            else if (a.y == b.y)
-                checkSpan(rows.get(a.y), a.x, b.x);
-            else
-                for (Vector pin : pins)
-                    if (!a.equals(pin) && !b.equals(pin) && wire.contains(pin, 1))
-                        throw new PinException("Wire crosses pin");
+        for (Wire w : after.getWires()) {
+            if (w.p1.x != w.p2.x && w.p1.y != w.p2.y) diagonals--;
+            length -= Math.hypot((double) w.p1.x - w.p2.x, (double) w.p1.y - w.p2.y);
         }
-    }
-
-    private static void checkSpan(TreeSet<Integer> pins, int a, int b) throws PinException {
-        if (pins == null)
-            return;
-        Integer next = pins.higher(Math.min(a, b));
-        if (next != null && next < Math.max(a, b))
-            throw new PinException("Wire crosses pin");
+        return segments >= 0 && diagonals >= 0 && length >= -1e-6 && (segments > 0 || diagonals > 0);
     }
 
     @Override

@@ -234,7 +234,7 @@ public final class Sidecar {
                 d.modify(layout);
                 return snapshot(d);
             } catch (PinException unsafe) {
-                throw new IllegalStateException(p.getString("unsafe"), unsafe);
+                throw new IllegalStateException(p.getString("unsafe"));
             }
         });
         handlers.put("doc.move", p -> {

@@ -7,7 +7,6 @@ package de.neemann.digital.next;
 
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.PinException;
-import de.neemann.digital.draw.elements.VisualElement;
 import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.integration.FileScanner;
@@ -22,6 +21,8 @@ import java.util.Random;
 public class TidyLayoutTest extends TestCase {
     private static final ItemSelection ALL = new ItemSelection(new int[0], new int[0]);
     private int changed;
+    private int worse;
+    private final java.util.Map<String, Integer> refusals = new java.util.TreeMap<>();
 
     public void testExamples() throws Exception {
         File root = new File(Resources.getRoot().getParentFile().getParentFile(), "main/dig");
@@ -30,15 +31,21 @@ public class TidyLayoutTest extends TestCase {
             try {
                 TidyLayout plan = TidyLayout.plan(doc.getCircuit(), ALL, "tidy");
                 if (plan != null) {
+                    int count = doc.getCircuit().getWires().size();
+                    int corners = bends(doc.getCircuit());
                     verifyEdit(doc, plan);
+                    if (count < doc.getCircuit().getWires().size() || corners < bends(doc.getCircuit()))
+                        worse++;
                     changed++;
                 }
             } catch (PinException unsafe) {
+                refusals.merge(unsafe.getMessage(), 1, Integer::sum);
                 assertFalse(doc.getUndo().undoAvailable());
             }
         }).noOutput().scan(root);
         assertTrue(checked >= 330);
-        System.out.println("Tidy changed " + changed + " of " + checked + " examples");
+        System.out.println("Tidy changed " + changed + " of " + checked + " examples, worse " + worse + ", refusals " + refusals);
+        assertEquals(0, worse);
     }
 
     private void verifyEdit(DocumentSession doc, TidyLayout plan) throws Exception {
@@ -82,18 +89,50 @@ public class TidyLayoutTest extends TestCase {
         }
     }
 
-    public void testRefuseWireThroughUnselectedPin() throws Exception {
+    private static int bends(Circuit circuit) {
+        java.util.Map<Vector, java.util.Set<Double>> angles = new java.util.HashMap<>();
+        for (Wire w : circuit.getWires()) {
+            double angle = w.p1.x == w.p2.x ? Double.POSITIVE_INFINITY
+                    : (w.p1.y - w.p2.y) / (double) (w.p1.x - w.p2.x) + 0.0;
+            for (Vector p : new Vector[]{w.p1, w.p2})
+                angles.computeIfAbsent(p, k -> new java.util.HashSet<>()).add(angle);
+        }
+        return (int) angles.values().stream().filter(a -> a.size() > 1).count();
+    }
+
+    public void testTenCrookedSignals() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            DocumentSession doc = new DocumentSession(1, (File) null);
+            Circuit c = doc.getCircuit();
+            Vector from = new Vector(0, 0);
+            Vector to = new Vector(200, new int[]{20, -40, 40, -20, 0}[i % 5]);
+            c.add(doc.createElement("In", null).setPos(from));
+            c.add(doc.createElement("Out", null).setPos(to));
+            Vector end = from;
+            if (i >= 4) {
+                int offset = to.y == 0 ? 40 : to.y;
+                for (Vector corner : new Vector[]{new Vector(80, 0), new Vector(80, offset),
+                        new Vector(140, offset), new Vector(140, to.y)}) {
+                    if (!end.equals(corner)) c.add(new Wire(end, corner));
+                    end = corner;
+                }
+            }
+            c.add(new Wire(end, to));
+            TidyLayout plan = TidyLayout.plan(c, ALL, "tidy");
+            assertNotNull("signal " + i, plan);
+            plan.modify(c);
+            assertEquals(1, c.getWires().size());
+            Wire w = c.getWires().get(0);
+            assertEquals(w.p1.y, w.p2.y);
+            assertNull(TidyLayout.plan(c, ALL, "tidy"));
+        }
+    }
+
+    public void testNoBenefitFromAddingACorner() throws Exception {
         DocumentSession doc = new DocumentSession(1, (File) null);
         Circuit c = doc.getCircuit();
-        VisualElement obstacle = doc.createElement("Out", null).setPos(new Vector(100, 0));
-        c.add(obstacle);
+        c.add(doc.createElement("Out", null).setPos(new Vector(100, 0)));
         c.add(new Wire(new Vector(0, 0), new Vector(200, 80)));
-        try {
-            TidyLayout.plan(c, new ItemSelection(new int[0], new int[]{0}), "tidy");
-            fail("wire would run through the output");
-        } catch (PinException expected) {
-            assertEquals(1, c.getWires().size());
-            assertEquals(80, c.getWires().get(0).p2.y);
-        }
+        assertNull(TidyLayout.plan(c, new ItemSelection(new int[0], new int[]{0}), "tidy"));
     }
 }
