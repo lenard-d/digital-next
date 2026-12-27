@@ -48,6 +48,7 @@ export function TestPanel({ doc }: { doc: DocState }): React.JSX.Element {
               </span>
             </button>
             {c.error && <p className="test-error">{c.error}</p>}
+            {open && c.truncated && <p className="muted small">{t('testTruncated')}</p>}
             {open && rows.length > 0 && (
               <div className="table-scroll">
                 <table className="data-table">
