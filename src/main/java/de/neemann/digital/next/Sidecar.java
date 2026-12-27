@@ -11,6 +11,7 @@ import de.neemann.digital.core.element.ElementTypeDescription;
 import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Movable;
+import de.neemann.digital.draw.elements.PinException;
 import de.neemann.digital.draw.elements.VisualElement;
 import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
@@ -221,6 +222,20 @@ public final class Sidecar {
             }
             d.insertWirePath(list);
             return snapshot(d);
+        });
+        handlers.put("doc.tidy", p -> {
+            DocumentSession d = editable(p);
+            if (d.getVersion() != p.getInt("version"))
+                return JSONObject.NULL;
+            try {
+                TidyLayout layout = TidyLayout.plan(d.getCircuit(), selection(p), p.getString("label"));
+                if (layout == null)
+                    return JSONObject.NULL;
+                d.modify(layout);
+                return snapshot(d);
+            } catch (PinException unsafe) {
+                throw new IllegalStateException(p.getString("unsafe"), unsafe);
+            }
         });
         handlers.put("doc.move", p -> {
             DocumentSession d = editable(p);
