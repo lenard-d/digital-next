@@ -443,15 +443,90 @@ public class SidecarTest extends TestCase {
         assertEquals(failed == 0, test.getBoolean("passed"));
     }
 
-    public void testAnalysis() throws Exception {
+    private int gateCircuit(String gate) {
         int doc = call("doc.new", p()).getInt("docId");
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 40, "attrs", p("Label", "B")));
-        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 0));
+        JSONObject snapshot = call("doc.insertElement", p("docId", doc, "name", gate, "x", 100, "y", 0));
+        JSONArray pins = snapshot.getJSONArray("elements").getJSONObject(2).getJSONArray("pins");
         call("doc.insertElement", p("docId", doc, "name", "Out", "x", 200, "y", 20, "attrs", p("Label", "Y")));
         call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,0],[100,0]]")));
         call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,40],[100,40]]")));
-        call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[160,20],[200,20]]")));
+        for (int i = 0; i < pins.length(); i++) {
+            JSONArray pin = pins.getJSONArray(i);
+            if (pin.getInt(2) == 1)
+                call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[" + pin.getInt(0) + ",20],[200,20]]")));
+        }
+        return doc;
+    }
+
+    public void testTraceDecidingInputs() {
+        java.util.Random random = new java.util.Random(31);
+        for (String gate : new String[]{"And", "Or", "XOr", "NAnd", "NOr", "XNOr"}) {
+            int doc = gateCircuit(gate);
+            JSONObject frame = call("sim.start", p("docId", doc));
+            assertTrue(gate + frame.optString("error"), frame.has("wires"));
+            JSONArray wires = frame.getJSONArray("wires");
+            JSONObject query = p("docId", doc);
+            for (int w = 0; w < wires.length(); w++)
+                if (wires.getJSONObject(w).getInt("y1") == 20)
+                    query.put("wire", w);
+            for (int i = 0; i < 12; i++) {
+                int source = random.nextInt(2);
+                int neutral = gate.endsWith("And") ? 1 : 0;
+                int state = random.nextInt(2);
+                call("sim.setValue", p("docId", doc, "element", 1 - source, "value", "" + neutral));
+                JSONObject set = p("docId", doc, "element", source, "value", "" + state);
+                call("sim.setValue", set);
+                JSONObject trace = call("sim.trace", query);
+                assertTrue(trace.toString(), trace.getJSONArray("elements").toList().contains(source));
+                assertTrue(trace.similar(call("sim.trace", query)));
+                call("sim.setValue", set.put("value", "" + (1 - state)));
+                JSONObject changed = call("sim.trace", query);
+                assertFalse(trace.toString(), trace.getJSONArray("steps").getJSONObject(0).getString("state")
+                        .equals(changed.getJSONArray("steps").getJSONObject(0).getString("state")));
+            }
+            call("sim.stop", query);
+        }
+    }
+
+    public void testTraceFollowsOnlyTheSelectedMuxDataInput() {
+        File file = new File(Resources.getRoot(), "dig/hdl/mux.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        for (int i = 0; i < 2; i++) {
+            call("sim.setValue", p("docId", doc, "element", 4, "value", "" + i));
+            JSONObject trace = call("sim.trace", p("docId", doc, "wire", 2));
+            java.util.List<Object> elements = trace.getJSONArray("elements").toList();
+            assertTrue(elements.contains(i));
+            assertTrue(elements.contains(4));
+            assertFalse(elements.contains(1 - i));
+        }
+        call("sim.stop", p("docId", doc));
+    }
+
+    public void testTraceDisabledDriver() {
+        File file = new File(Resources.getRoot(), "dig/test/vhdl/driver1.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONObject trace = call("sim.trace", p("docId", doc, "wire", 0));
+        assertEquals("Z", trace.getJSONArray("steps").getJSONObject(0).getString("state"));
+        assertEquals("traceOff", trace.getJSONArray("steps").getJSONObject(1).getString("reason"));
+        assertEquals(2, trace.getJSONArray("elements").length());
+        call("sim.stop", p("docId", doc));
+    }
+
+    public void testTraceSplitterOffset() {
+        File file = new File(Resources.getRoot(), "dig/test/splitter/splitter1.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONObject trace = call("sim.trace", p("docId", doc, "wire", 2, "bit", 3));
+        assertEquals(trace.toString(), 7, trace.getJSONArray("steps").getJSONObject(1).getInt("bit"));
+        call("sim.stop", p("docId", doc));
+    }
+
+    public void testAnalysis() throws Exception {
+        int doc = gateCircuit("And");
         JSONObject a = call("analyse.run", p("docId", doc));
         assertEquals(4, a.getJSONArray("rows").length());
         assertEquals("Y", a.getJSONArray("outputs").getString(0));
