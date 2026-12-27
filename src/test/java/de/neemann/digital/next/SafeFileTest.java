@@ -70,4 +70,31 @@ public class SafeFileTest extends TestCase {
             assertTrue(file.setWritable(true));
         }
     }
+
+    /** A sync client can block the file for a moment and change it before the next attempt. */
+    public void testComparesAgainAfterAFailedAttempt() throws Exception {
+        Path dir = Files.createTempDirectory("dn-safe");
+        if (!Files.getFileStore(dir).supportsFileAttributeView("posix"))
+            return;
+        Path f = dir.resolve("a.dig");
+        Files.writeString(f, "old");
+        Path tmp = dir.resolve("a.tmp");
+        Files.writeString(tmp, "mine");
+        // Without write access to the folder the attempts fail.
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-xr-xr-x"));
+        Thread other = new Thread(() -> {
+            try {
+                Thread.sleep(100);
+                Files.writeString(f, "external");
+                Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwxr-xr-x"));
+            } catch (IOException | InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        other.start();
+        boolean replaced = SafeFile.replace(tmp, f, "old".getBytes(StandardCharsets.UTF_8));
+        other.join();
+        assertFalse(replaced);
+        assertEquals("external", Files.readString(f));
+    }
 }

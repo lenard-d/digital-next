@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { core, dn } from '../api'
 import { run } from '../actions'
-import { activeDoc, toast, useStore, type DocState } from '../store'
+import { activeDoc, useStore, type DocState } from '../store'
 import type { KMap, Snapshot } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { KMapView } from './KMapView'
-import { closeTableSheet, confirmCloseTable, discardTable, editTable, endTableSession, hideTableSheet, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
+import { closeTableSheet, confirmCloseTable, discardTable, editTable, endTableSession, exportTable, hideTableSheet, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
 import { CloseIcon } from '../shell/Icon'
 
 type Tab = 'table' | 'kmap'
@@ -162,7 +162,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
               const fmt = formats.find((x) => x.f === choice)
               if (!fmt) return
               const p = (await dn.saveDialog({ defaultPath: `Tabelle.${fmt.ext}`, filters: [{ name: fmt.label, extensions: [fmt.ext] }] })) as string | null
-              if (p) run(core('table.export', { tableId, format: fmt.f, path: p }).then(() => toast(t('exported', p.split(/[\\/]/).pop()!))))
+              if (p) run(exportTable(fmt.f, p))
             }}
           >
             {t('export')}

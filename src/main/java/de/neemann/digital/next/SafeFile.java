@@ -63,7 +63,7 @@ public final class SafeFile {
 
     /**
      * Like {@link #write(File, Content)}, but only if the file still has the expected content.
-     * The last comparison is directly before the file is replaced. A write by another program
+     * The last comparison is directly before each attempt to replace the file. A write by another program
      * in between is still possible, but only within that moment.
      *
      * @param target   the file to write
@@ -93,10 +93,7 @@ public final class SafeFile {
                 ch.force(true);
             }
             copyPermissions(path, tmp);
-            if (expected != null && !hasContent(target, expected))
-                return null;
-            replace(tmp, path);
-            return written;
+            return replace(tmp, path, expected) ? written : null;
         } finally {
             try {
                 Files.deleteIfExists(tmp);
@@ -118,15 +115,27 @@ public final class SafeFile {
         return file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), expected);
     }
 
-    private static void replace(Path tmp, Path path) throws IOException {
+    /**
+     * Replaces the file. Another program can hold the file and change it before the next
+     * attempt, so each attempt compares the content again.
+     *
+     * @param tmp      the file with the new content
+     * @param path     the file to replace
+     * @param expected the content that may be replaced, null to replace any content
+     * @return false if the file does not have the expected content
+     * @throws IOException IOException
+     */
+    static boolean replace(Path tmp, Path path, byte[] expected) throws IOException {
         for (int attempt = 1; ; attempt++) {
             try {
+                if (expected != null && !hasContent(path.toFile(), expected))
+                    return false;
                 try {
                     Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } catch (AtomicMoveNotSupportedException e) {
                     Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
                 }
-                return;
+                return true;
             } catch (FileSystemException e) {
                 if (attempt >= MOVE_ATTEMPTS)
                     throw e;

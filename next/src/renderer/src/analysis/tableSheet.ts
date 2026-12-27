@@ -56,16 +56,23 @@ export async function editTable(method: string, params: Record<string, unknown>)
 
 /** Saves the table as a .tru file. Returns false if the user cancels. */
 export async function saveTable(): Promise<boolean> {
-  const table = current
-  if (!table) return false
   const path = (await dn.saveDialog({ defaultPath: 'Tabelle.tru', filters: [{ name: 'Truth table', extensions: ['tru'] }] })) as string | null
-  if (!path) return false
+  // Read after the dialog, because a table without edits can be loaded again in the meantime.
+  const table = current
+  if (!path || !table) return false
   // The file contains the edits sent until now. Later ones stay unsaved.
   const edits = table.edits
   await core('table.save', { tableId: table.tableId, path })
   table.savedEdits = edits
   toast(t('savedTo', path.split(/[\\/]/).pop()!))
   return true
+}
+
+/** Writes the table in another format. */
+export async function exportTable(format: string, path: string): Promise<void> {
+  if (!current) return
+  await core('table.export', { tableId: current.tableId, format, path })
+  toast(t('exported', path.split(/[\\/]/).pop()!))
 }
 
 /** Asks to save unsaved changes. Returns false if the user cancels. */
