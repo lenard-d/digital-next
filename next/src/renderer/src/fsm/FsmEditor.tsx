@@ -5,6 +5,7 @@ import { t } from '../../../shared/i18n'
 import type { FsmState as FState, FsmTransition as FTrans } from '../protocol'
 import { machineEdit } from './machines'
 import { fitView } from './fit'
+import { useTextDraft } from '../textDraft'
 
 type P = { x: number; y: number }
 type Sel = { kind: 'state' | 'trans'; i: number } | null
@@ -286,20 +287,19 @@ function toward(s: FState, c: P): P {
 }
 
 function Field({ label, value, onCommit, mono, autoFocus }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean; autoFocus?: boolean }): React.JSX.Element {
-  const [v, setV] = useState(value)
-  useEffect(() => setV(value), [value])
+  const { draft, setDraft, send } = useTextDraft(value, onCommit)
   return (
     <div className="attr">
       <label>{label}</label>
       <input
         className={mono ? 'mono' : undefined}
-        value={v}
+        value={draft}
         spellCheck={false}
         autoFocus={autoFocus}
         onFocus={(e) => autoFocus && e.target.select()}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={() => v !== value && onCommit(v)}
-        onKeyDown={(e) => e.key === 'Enter' && v !== value && onCommit(v)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={send}
+        onKeyDown={(e) => e.key === 'Enter' && send()}
       />
     </div>
   )

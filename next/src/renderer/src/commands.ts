@@ -9,6 +9,7 @@ import type { FolderTestFile, LibNode, Snapshot } from './protocol'
 import { t } from '../../shared/i18n'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
 import { core, dn } from './api'
+import { sendTypedText } from './textDraft'
 import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
@@ -34,6 +35,8 @@ export const menuCommandsDoneCount = (): number => menuCommandsDone
 
 /** Runs a command from the menu, the command palette or a shortcut. */
 export function runCommand(id: CommandId | string, arg?: unknown): void {
+  // Undo and redo in a text field change only the text, so it stays open.
+  if (!((id === 'undo' || id === 'redo') && editingText())) sendTypedText()
   const st = useStore.getState()
   const d = activeDoc()
   // Context menu items carry an argument after a colon.
@@ -147,10 +150,10 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           title: t('prefixTitle'),
           label: t('prefixLabel'),
           value: '',
-          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] }, d?.selection)),
+          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] })),
         },
       })
-    case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }, d?.selection))
+    case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }))
     case 'removePinNumbers': return void run(edit('edit.removePinNumbers', {}))
     case 'restoreFuses': return void run(edit('edit.restoreFuses', {}))
     case 'pinWizard': return st.set({ pinWizard: 1 })
@@ -296,7 +299,7 @@ export function installShortcuts(): () => void {
       if (d?.view && !d.sim) {
         e.preventDefault()
         const i = Number(e.code.slice(5))
-        run(edit('view.set', { index: i, ...d.view }, d.selection).then(() => toast(t('viewStored', i))))
+        run(edit('view.set', { index: i, ...d.view }).then(() => toast(t('viewStored', i))))
       }
       return
     }

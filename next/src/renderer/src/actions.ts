@@ -1,6 +1,6 @@
 import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
-import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
+import { answerInTime, closeTabs, editsAnswered, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
@@ -87,7 +87,10 @@ function clampSelection(sel: Selection, s: Snapshot): Selection {
   }
 }
 
-/** Sends an edit to the core and shows the result. */
+/**
+ * Sends an edit to the core and shows the result. The user can select something else before the
+ * answer comes, and that stays selected. Give `selection` only if the edit removes or renumbers parts.
+ */
 export async function edit(method: string, params: Record<string, unknown>, selection?: Selection, d = activeDoc()): Promise<Snapshot | null> {
   if (!d) return null
   if (d.sim) {
@@ -182,6 +185,8 @@ export async function redo(): Promise<void> {
   await edit('doc.redo', {}, EMPTY_SEL)
 }
 
+const isEmpty = (s: Selection): boolean => s.elements.length === 0 && s.wires.length === 0
+
 export async function deleteSelection(): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
@@ -191,26 +196,32 @@ export async function deleteSelection(): Promise<void> {
 export async function rotateSelection(): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-  await edit('doc.move', { ...d.selection, dx: 0, dy: 0, rot: 1 }, d.selection)
+  await edit('doc.move', { ...d.selection, dx: 0, dy: 0, rot: 1 })
 }
 
 export async function nudgeSelection(dx: number, dy: number): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-  await edit('doc.move', { ...d.selection, dx, dy }, d.selection)
+  await edit('doc.move', { ...d.selection, dx, dy })
 }
 
 export async function copySelection(cut = false): Promise<void> {
-  const d = activeDoc()
-  if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-  const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...d.selection })
+  const pressed = activeDoc()
+  if (!pressed || isEmpty(pressed.selection)) return
+  const { selection } = pressed
+  // An edit on its way, such as a typed label, makes a new version. Cut must start from that one.
+  await editsAnswered([pressed.id])
+  const d = useStore.getState().docs.find((doc) => doc.id === pressed.id)
+  // An edit that removes or renumbers parts clears the selection. Its old numbers are then wrong.
+  if (!d || isEmpty(d.selection)) return
+  const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...selection })
   if (!r.text) return
   await dn.writeClipboard(r.text)
   if (!cut) return toast(t('copied'))
 
   const source = useStore.getState().docs.find((doc) => doc.id === d.id)
   if (!source || source.sim || source.snapshot.version !== d.snapshot.version) return
-  await edit('doc.delete', { version: d.snapshot.version, ...d.selection }, EMPTY_SEL, source)
+  await edit('doc.delete', { version: d.snapshot.version, ...selection }, EMPTY_SEL, source)
 }
 
 export function selectAll(): void {
