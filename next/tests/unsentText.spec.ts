@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -158,5 +158,91 @@ test('a click on another state keeps the typed name of the state before', async 
   await states.nth(1).locator('.fsm-circle').click()
   await expect(states.nth(0).locator('.fsm-name')).toHaveText('Start')
   await expect(states.nth(1).locator('.fsm-name')).not.toHaveText('Start')
+  await quit(app)
+})
+
+/** The core works as usual, but the window gets the answers to `method` only after 1.5 seconds. */
+async function delayAnswers(app: ElectronApplication, method: string): Promise<void> {
+  await app.evaluate(({ ipcMain }, slow) => {
+    type Handler = (e: unknown, method: string, params: unknown) => Promise<unknown>
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const request = handlers.get('sidecar:request')!
+    handlers.set('sidecar:request', async (e, m, params) => {
+      const answer = await request(e, m, params)
+      if (m === slow) await new Promise((resolve) => setTimeout(resolve, 1500))
+      return answer
+    })
+  }, method)
+}
+
+test('text typed for a part that is being deleted does not go to another part', async () => {
+  const { app, win } = await launch()
+  await command(app, 'openPath', twoParts('LateDelete'))
+  await clickPart(win, 0)
+  await expect(win.locator('#attr-Label')).toHaveValue('A')
+  await delayAnswers(app, 'doc.delete')
+  await win.keyboard.press('Delete')
+  await win.locator('#attr-Label').fill('New')
+  await expect.poll(async () => (await circuit(win)).parts.length).toBe(1)
+  await expect(win.locator('.toast.error')).toBeVisible()
+  expect(await labels(win)).toEqual(['B'])
+  await quit(app)
+})
+
+test('Cut right after an undo does not delete a part with an old number', async () => {
+  const { app, win } = await launch()
+  await command(app, 'openPath', twoParts('LateRevert'))
+  await clickPart(win, 0)
+  await win.keyboard.press('Delete')
+  await expect.poll(() => labels(win)).toEqual(['B'])
+  await clickPart(win, 0)
+  await delayAnswers(app, 'doc.revert')
+  // The menu command finishes only with the answer, so do not wait for it here.
+  const revert = command(app, 'revertToOpened')
+  await win.waitForTimeout(300)
+  await win.keyboard.press('ControlOrMeta+x')
+  await revert
+  await expect(win.locator('.toast.error')).toBeVisible()
+  expect(await labels(win)).toEqual(['A', 'B'])
+  await quit(app)
+})
+
+test('text typed after Enter stays when the answer to Enter comes', async () => {
+  const { app, win } = await launch()
+  await command(app, 'openPath', twoParts('LateText'))
+  await typeInA(win, 'Label', 'New')
+  await delayAnswers(app, 'doc.setAttrs')
+  const field = win.locator('#attr-Label')
+  await field.press('Enter')
+  await field.pressSequentially('er')
+  await expect.poll(() => labels(win)).toEqual(['New', 'B'])
+  await win.waitForTimeout(300)
+  await expect(field).toHaveValue('Newer')
+  await field.press('Enter')
+  await expect.poll(() => labels(win)).toEqual(['Newer', 'B'])
+  await quit(app)
+})
+
+test('a tab with refused text asks before it closes', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'dn-text-')), 'Rom.dig')
+  writeFileSync(
+    file,
+    `<?xml version="1.0" encoding="utf-8"?>
+<circuit><version>2</version><attributes/><visualElements><visualElement><elementName>ROM</elementName><elementAttributes/><pos x="200" y="200"/></visualElement></visualElements><wires/><measurementOrdering/></circuit>`,
+  )
+  const { app, win } = await launch()
+  await app.evaluate(({ dialog }) => {
+    const answers = [1, 2] // Cancel, then Don't Save
+    dialog.showMessageBox = async () => ({ response: answers.shift()!, checkboxChecked: false })
+  })
+  await command(app, 'openPath', file)
+  await clickPart(win, 0)
+  const data = win.locator('#attr-Data')
+  await data.fill('not hex')
+  await command(app, 'closeTab')
+  await expect(win.locator('.tab')).toHaveCount(1)
+  await expect(data).toHaveValue('not hex')
+  await command(app, 'closeTab')
+  await expect(win.locator('.tab')).toHaveCount(0)
   await quit(app)
 })
