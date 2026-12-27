@@ -87,15 +87,14 @@ function clampSelection(sel: Selection, s: Snapshot): Selection {
 }
 
 /** Sends an edit to the core and shows the result. */
-export async function edit(method: string, params: Record<string, unknown>, selection?: Selection): Promise<Snapshot | null> {
-  const d = activeDoc()
+export async function edit(method: string, params: Record<string, unknown>, selection?: Selection, d = activeDoc()): Promise<Snapshot | null> {
   if (!d) return null
   if (d.sim) {
     toast(t('editLocked'))
     return null
   }
-  const s = await core<Snapshot>(method, { docId: d.id, ...params })
-  applySnapshot(s, selection)
+  const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
+  if (s) applySnapshot(s, selection)
   return s
 }
 
@@ -194,9 +193,13 @@ export async function copySelection(cut = false): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
   const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...d.selection })
-  if (r.text) await dn.writeClipboard(r.text)
-  if (cut) await deleteSelection()
-  else toast(t('copied'))
+  if (!r.text) return
+  await dn.writeClipboard(r.text)
+  if (!cut) return toast(t('copied'))
+
+  const source = useStore.getState().docs.find((doc) => doc.id === d.id)
+  if (!source || source.sim || source.snapshot.version !== d.snapshot.version) return
+  await edit('doc.delete', { version: d.snapshot.version, ...d.selection }, EMPTY_SEL, source)
 }
 
 export function selectAll(): void {
