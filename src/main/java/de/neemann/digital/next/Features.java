@@ -154,8 +154,10 @@ public final class Features {
         });
         handlers.put("lib.reload", p -> {
             DocumentSession d = sidecar.doc(p);
-            d.getLibrary().updateEntries();
-            d.getCircuit().clearState();
+            d.reloadLibrary();
+            // A running simulation shows its own circuit. The new version comes when it stops.
+            if (!sidecar.getSimulations().containsKey(d.getId()))
+                sidecar.getProtocol().event("doc.changed", sidecar.snapshot(d));
             return LibraryCatalog.tree(d.getLibrary(), d.getShapeFactory());
         });
         handlers.put("settings.ui", p -> uiSettings());

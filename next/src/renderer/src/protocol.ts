@@ -29,7 +29,7 @@ export type WireInfo = { x1: number; y1: number; x2: number; y2: number; k: stri
 export type Snapshot = {
   docId: number
   version: number
-  /** Like version, but a save does not change it. */
+  /** Like version, but a save in the same folder does not change it. */
   revision: number
   file: string | null
   modified: boolean

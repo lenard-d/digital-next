@@ -129,6 +129,17 @@ public final class DocumentSession {
     }
 
     /**
+     * Reads the folder with the subcircuits again.
+     *
+     * @throws IOException IOException
+     */
+    public void reloadLibrary() throws IOException {
+        library.updateEntries();
+        getCircuit().clearState();
+        version++;
+    }
+
+    /**
      * @return the shape factory
      */
     public ShapeFactory getShapeFactory() {
@@ -150,7 +161,7 @@ public final class DocumentSession {
     }
 
     /**
-     * @return the revision of the circuit. Unlike the version, a save does not change it,
+     * @return the revision of the circuit. Unlike the version, a save in the same folder does not change it,
      * so a result with the same revision still belongs to this circuit.
      */
     public int getRevision() {
@@ -264,8 +275,10 @@ public final class DocumentSession {
         loadedSize = target.length();
         undo.applyWithoutHistory(circuit -> circuit.setOrigin(target));
         undo.saved();
-        saves++;
         boolean newRoot = library.getRootFilePath() == null || file == null || !target.getParentFile().equals(file.getParentFile());
+        // Another folder can have other parts, so such a save counts as a change of the circuit.
+        if (!newRoot)
+            saves++;
         file = target;
         library.invalidateElement(target);
         if (newRoot)
