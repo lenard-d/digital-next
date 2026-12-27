@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { closeAll, closeDoc, edit } from './actions'
 import { core, dn } from './api'
 import { closeMachine, machineEdit } from './fsm/machines'
@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.mocked(dn.unsavedDialog).mockResolvedValue('cancel')
   docId++
 })
+afterEach(() => void vi.useRealTimers())
 
 const circuit = {
   open: () => useStore.getState().addDoc({ ...clean, docId, version: 0, locked: false, elements: [], wires: [] }),
@@ -43,12 +44,14 @@ function delayEdit(): () => void {
   return finish
 }
 
-it.each([
+const closes = [
   { name: 'circuit tab', tab: circuit, close: circuit.close },
   { name: 'window with a circuit', tab: circuit, close: closeAll },
   { name: 'state machine tab', tab: machine, close: machine.close },
   { name: 'window with a state machine', tab: machine, close: closeAll },
-])('close of a $name waits for the first edit and then asks', async ({ tab, close }) => {
+]
+
+it.each(closes)('close of a $name waits for the first edit and then asks', async ({ tab, close }) => {
   tab.open()
   const finish = delayEdit()
   const inserting = tab.insert()
@@ -67,6 +70,31 @@ it.each([
   delayEdit()()
   await tab.insert()
   expect(core).toHaveBeenCalledTimes(2)
+})
+
+it.each(closes)('close of a $name asks and can discard if the core never answers', async ({ tab, close }) => {
+  vi.useFakeTimers()
+  vi.mocked(core).mockReturnValue(new Promise(() => {}))
+  vi.mocked(dn.unsavedDialog).mockResolvedValue('discard')
+  tab.open()
+  void tab.insert()
+  const closing = close()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(dn.unsavedDialog).toHaveBeenCalledOnce()
+  if (close === closeAll) expect(await closing).toBe(true)
+  else expect(useStore.getState().tabOrder).toEqual([])
+})
+
+it('asks if auto save gets no answer during a close', async () => {
+  vi.useFakeTimers()
+  vi.mocked(core).mockReturnValue(new Promise(() => {}))
+  circuit.open()
+  useStore.getState().setDoc(docId, (d) => ({ snapshot: { ...d.snapshot, file: '/tmp/a.dig', modified: true } }))
+  useStore.setState({ autoSave: true })
+  const closing = closeAll()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(dn.unsavedDialog).toHaveBeenCalledOnce()
+  expect(await closing).toBe(false)
 })
 
 it('closes a tab without a question if its only edit failed', async () => {

@@ -3,7 +3,7 @@ import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStor
 import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
-import { closeTabs, trackEdit } from './tabEdits'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 
 function fileName(path: string | null): string {
   if (!path) return t('untitled')
@@ -131,11 +131,12 @@ export async function writeDoc(d: DocState): Promise<'saved' | 'conflict'> {
 
 /**
  * Asks to save unsaved changes. Returns false if the user cancels.
- * With auto save on, a file is saved without the question; if that fails, the question comes.
+ * With auto save on, a file is saved without the question; if that fails or takes too long, the question comes.
  */
 export async function confirmClose(d: DocState): Promise<boolean> {
-  if (!d.snapshot.modified) return true
-  if (!d.sim && autoSaves(d.snapshot.file) && (await writeDoc(d).catch(() => null)) === 'saved') return true
+  const pending = hasPendingEdit(d.id)
+  if (!d.snapshot.modified && !pending) return true
+  if (!d.sim && !pending && autoSaves(d.snapshot.file) && (await answerInTime(writeDoc(d).catch(() => null))) === 'saved') return true
   useStore.setState({ activeId: d.id })
   const answer = (await dn.unsavedDialog(docTitle(d))) as 'save' | 'cancel' | 'discard'
   if (answer === 'cancel') return false
@@ -148,8 +149,9 @@ export async function closeDoc(d: DocState | undefined = activeDoc()): Promise<v
   await closeTabs([d.id], async () => {
     const latest = useStore.getState().docs.find((x) => x.id === d.id)
     if (latest && !(await confirmClose(latest))) return false
-    await core('doc.close', { docId: d.id })
+    // The tab goes first, so it also closes when the core does not answer.
     useStore.getState().removeDoc(d.id)
+    await core('doc.close', { docId: d.id })
     return true
   })
 }

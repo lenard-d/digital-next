@@ -2,7 +2,7 @@ import { core, dn } from '../api'
 import { autoSaves, toast, useStore, type MachineTab } from '../store'
 import type { Fsm, TruthTableResult } from '../protocol'
 import { t } from '../../../shared/i18n'
-import { closeTabs, trackEdit } from '../tabEdits'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from '../tabEdits'
 
 /**
  * State machines (.fsm) in their own tabs: open, edit, save and close.
@@ -65,11 +65,12 @@ export async function writeMachine(m: MachineTab): Promise<'saved' | 'conflict'>
 
 /**
  * Asks to save unsaved changes. Returns false if the user cancels.
- * With auto save on, a file is saved without the question; if that fails, the question comes.
+ * With auto save on, a file is saved without the question; if that fails or takes too long, the question comes.
  */
 export async function confirmCloseMachine(m: MachineTab): Promise<boolean> {
-  if (!m.fsm.modified) return true
-  if (autoSaves(m.fsm.file) && (await writeMachine(m).catch(() => null)) === 'saved') return true
+  const pending = hasPendingEdit(m.id)
+  if (!m.fsm.modified && !pending) return true
+  if (!pending && autoSaves(m.fsm.file) && (await answerInTime(writeMachine(m).catch(() => null))) === 'saved') return true
   useStore.setState({ activeId: m.id })
   const answer = (await dn.unsavedDialog(machineTitle(m))) as 'save' | 'cancel' | 'discard'
   if (answer === 'cancel') return false
@@ -81,8 +82,9 @@ export async function closeMachine(m: MachineTab): Promise<void> {
   await closeTabs([m.id], async () => {
     const latest = useStore.getState().machines.find((x) => x.id === m.id)
     if (latest && !(await confirmCloseMachine(latest))) return false
-    await core('fsm.close', { fsmId: m.fsm.fsmId })
+    // The tab goes first, so it also closes when the core does not answer.
     useStore.getState().removeMachine(m.id)
+    await core('fsm.close', { fsmId: m.fsm.fsmId })
     return true
   })
 }
