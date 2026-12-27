@@ -14,6 +14,8 @@ import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
 import { setAutoSave } from './shell/autoSave'
+import { closeWindow } from './shell/closeWindow'
+import { openTableSheet } from './analysis/tableSheet'
 
 const view = (detail: string): void => {
   window.dispatchEvent(new CustomEvent('dn-view', { detail }))
@@ -51,7 +53,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'revertToOpened': return run(revertToOpened())
     case 'closeTab':
       // ⌘W on an empty window closes the window, as in other Mac apps.
-      if (!d) return void dn.closeOk()
+      if (!d) return run(closeWindow())
       return run(closeDoc())
     case 'exportSvg': return run(exportImage('svg'))
     case 'exportPng': return run(exportImage('png'))
@@ -136,8 +138,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'runTests': return run(runTests())
     case 'values': return st.set({ panelOpen: true, panelTab: 'values' })
     case 'graph': return st.set({ panelOpen: true, panelTab: 'values' })
-    case 'truthTable': return st.set({ analysisOpen: 'circuit' })
-    case 'expression': return st.set({ analysisOpen: 'expression' })
+    case 'truthTable': return d && run(openTableSheet('circuit'))
+    case 'expression': return run(openTableSheet('expression'))
     case 'stats': return st.set({ statsOpen: true })
     case 'labelPins': return void run(edit('edit.labelPins', {}))
     case 'addPrefix':
@@ -188,7 +190,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       if (!d) return
       return run(core<{ value: number }>('analyse.speed', { docId: d.id }).then((r) => toast(t('speedResult', (r.value / 1000).toFixed(1)))))
     case 'fsm': return run(openMachine(null))
-    case 'tableEditor': return st.set({ analysisOpen: 'new' })
+    case 'tableEditor': return run(openTableSheet('new'))
     case 'openClassic':
       if (!d) return
       return run(core('classic.open', { mode: 'main', ...(d.snapshot.file ? { path: d.snapshot.file } : {}) }).then(() => toast(t('classicOpened'))))
