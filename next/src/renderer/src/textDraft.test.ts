@@ -68,3 +68,27 @@ it('reports refused text until the user corrects or drops it', async () => {
   expect(await field.send()).toBe(true)
   expect(field.text).toBe('A')
 })
+
+it('sends refused text again when the user tries again', async () => {
+  enter('bad')
+  answers[0](false)
+  await vi.waitFor(() => {})
+  enter('bad')
+  expect(sent).toEqual(['bad', 'bad'])
+})
+
+it('a refused choice goes back only if no later choice is on its way, also with the same text', async () => {
+  const choose = (text: string): void => {
+    field.type(text)
+    void field.send(true)
+  }
+  choose('B')
+  choose('A')
+  choose('B')
+  answers[0](false)
+  await vi.waitFor(() => {})
+  expect(field.text).toBe('B')
+  answers[1](true)
+  answers[2](false)
+  await vi.waitFor(() => expect(field.text).toBe('A'))
+})

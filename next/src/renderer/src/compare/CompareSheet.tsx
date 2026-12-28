@@ -4,7 +4,7 @@ import { t } from '../../../shared/i18n'
 import { core, dn } from '../api'
 import { circuitBox } from '../canvas/geometry'
 import type { Box, ElementInfo, WireInfo } from '../protocol'
-import { toast, type DocState } from '../store'
+import { toast, useStore, type DocState } from '../store'
 import { compare, type Detail, type Difference } from './diff'
 import './compare.css'
 
@@ -27,6 +27,7 @@ export async function compareCircuit(doc: DocState, mode: 'compareOpened' | 'com
     return
   }
   const pair = await core<Answer>('doc.compare', { docId: doc.id, path })
+  if (useStore.getState().activeId !== doc.id) return // the user went on to another tab
   const title = path?.split(/[\\/]/).pop() ?? t('diffBaseline')
   useComparison.setState({ result: { ...pair, title, changes: compare(pair.before, pair.after) } })
 }

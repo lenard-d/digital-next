@@ -216,7 +216,9 @@ function FileEditor({ id, a, onChange }: Props): React.JSX.Element {
 }
 
 function InverterEditor({ id, a, onChange }: Props): React.JSX.Element {
-  const inverted = new Set((a.value as string[]) ?? [])
+  // A second quick click must keep the first one, which the core has not answered yet.
+  const draft = useTextDraft(JSON.stringify(a.value ?? []), (text) => onChange(JSON.parse(text)))
+  const inverted = new Set(JSON.parse(draft.text) as string[])
   const options = (a.options ?? []) as string[]
   return (
     <div className="checks" id={id}>
@@ -229,7 +231,8 @@ function InverterEditor({ id, a, onChange }: Props): React.JSX.Element {
               const next = new Set(inverted)
               if (e.target.checked) next.add(name)
               else next.delete(name)
-              onChange([...next])
+              draft.type(JSON.stringify([...next]))
+              void draft.send(true)
             }}
           />
           {name}

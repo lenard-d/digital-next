@@ -26,7 +26,8 @@ export class TextDraft {
   private typed = false
   /** Text sent last, until the core shows it as its value. */
   private sent: string | null = null
-  private waiting = false
+  /** The request sent last, until it is answered. */
+  private request: Promise<boolean> | null = null
   private accepted: Accepted = true
 
   constructor(
@@ -69,27 +70,34 @@ export class TextDraft {
   receive(value: string): void {
     if (value === this.value) return
     this.value = value
-    if (value === this.sent || !this.waiting) this.sent = null
+    if (value === this.sent || !this.request) this.sent = null
     if (!this.typed && this.sent === null) this.reset()
   }
 
-  /** Sends typed text once. Returns if the text in the field was accepted. */
-  send(): Accepted {
+  /**
+   * Sends typed text once. Returns if the text in the field was accepted.
+   * Refused text stays in the field for the user to correct, or goes back with `dropRefused`.
+   */
+  send(dropRefused = false): Accepted {
     if (this.typed) {
       this.typed = false
       // The core may still work on an earlier text, so going back to the old value is a change, too.
-      if (this.text !== (this.sent ?? this.value)) this.submit()
+      if (this.text !== (this.sent ?? this.value)) this.submit(dropRefused)
     }
     return this.accepted
   }
 
-  private submit(): void {
+  private submit(dropRefused: boolean): void {
     this.sent = this.text
-    this.waiting = true
     const answer = Promise.resolve(this.onSend(this.text))
     this.accepted = answer
-    void answer.then(() => {
-      if (this.accepted === answer) this.waiting = false
+    this.request = answer
+    void answer.then((ok) => {
+      if (this.request !== answer) return // a newer text is on its way
+      this.request = null
+      if (ok) return
+      this.sent = null // the same text can be sent again
+      if (dropRefused) this.reset()
     })
   }
 }
