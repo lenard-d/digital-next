@@ -213,6 +213,94 @@ public class SidecarTest extends TestCase {
         return after;
     }
 
+    /** Each edit can sort, join and split the wires. A number from before the edit still finds its wire. */
+    public void testFollowsWires() {
+        int doc = call("doc.new", p()).getInt("docId");
+        insertWire(doc, 0, 100, 200, 100);
+        JSONObject s = insertWire(doc, 0, 200, 100, 200);
+        int start = s.getInt("version");
+        int[] first = {0};
+
+        // Wire 0 moves past wire 1 and gets its number.
+        s = call("doc.move", p("docId", doc, "version", start, "wires", new JSONArray(first), "dy", 200));
+        assertEquals("[[0,200,100,200], [0,300,200,300]]", wires(s, 0, 1));
+        assertEquals("[[0,300,200,300]]", wires(s, followed(s, first)));
+
+        // A request that still has the numbers from before the move means the same wire.
+        s = call("doc.move", p("docId", doc, "version", start, "wires", new JSONArray(first), "dy", 20));
+        assertEquals("[[0,200,100,200], [0,320,200,320]]", wires(s, 0, 1));
+        String text = call("doc.copy", p("docId", doc, "version", start, "wires", new JSONArray(first))).getString("text");
+        assertTrue(text, text.contains("320") && !text.contains("\"200\" y=\"200\""));
+
+        // A new wire that sorts before the others.
+        int[] moved = followed(s, new int[]{1});
+        s = insertWire(doc, 0, 160, 100, 160);
+        assertEquals("[[0,320,200,320]]", wires(s, followed(s, moved)));
+
+        // A branch splits the wire: both pieces stay selected.
+        moved = followed(s, moved);
+        s = insertWire(doc, 100, 320, 100, 400);
+        assertEquals("[[0,320,100,320], [100,320,200,320]]", wires(s, followed(s, moved)));
+
+        // The next wire extends it: the joined wire stays selected.
+        moved = followed(s, moved);
+        s = insertWire(doc, 200, 320, 300, 320);
+        assertEquals("[[0,320,100,320], [100,320,300,320]]", wires(s, followed(s, moved)));
+
+        s = call("doc.delete", p("docId", doc, "version", start, "wires", new JSONArray(first)));
+        assertEquals("[[0,160,100,160], [0,200,100,200], [100,320,100,400]]", wires(s, 0, 1, 2));
+
+        // Undo and redo replace the circuit, so numbers from before are refused.
+        for (String method : new String[]{"doc.undo", "doc.redo"}) {
+            int old = s.getInt("version");
+            s = call(method, p("docId", doc));
+            assertEquals(s.getInt("version"), s.getInt("numbering"));
+            assertTrue(call("doc.delete", p("docId", doc, "version", old, "wires", new JSONArray(first))).optBoolean("outdated"));
+        }
+    }
+
+    /** Cut sends the old number of its wire and the version of its copy. */
+    public void testCutFollowsWires() {
+        int doc = call("doc.new", p()).getInt("docId");
+        insertWire(doc, 0, 100, 200, 100);
+        int shown = insertWire(doc, 0, 200, 100, 200).getInt("version");
+        JSONArray first = new JSONArray().put(0);
+        call("doc.move", p("docId", doc, "version", shown, "wires", first, "dy", 200)); // it is wire 1 now
+        int copied = call("doc.copy", p("docId", doc, "version", shown, "wires", first)).getInt("version");
+        JSONObject s = call("doc.delete", p("docId", doc, "version", shown, "wires", first, "copied", copied));
+        assertEquals(1, s.getJSONArray("wires").length());
+        assertEquals("[[0,200,100,200]]", wires(s, 0));
+    }
+
+    private JSONObject insertWire(int doc, int x1, int y1, int x2, int y2) {
+        return call("doc.insertWires", p("docId", doc, "points",
+                new JSONArray(new int[][]{{x1, y1}, {x2, y2}})));
+    }
+
+    /** What the interface does with its selected wires when a snapshot arrives. */
+    private static int[] followed(JSONObject snapshot, int[] wires) {
+        java.util.TreeSet<Integer> now = new java.util.TreeSet<>();
+        for (int w : wires) {
+            JSONArray to = snapshot.getJSONObject("wireMap").optJSONArray(Integer.toString(w));
+            if (to == null)
+                now.add(w);
+            else
+                for (int i = 0; i < to.length(); i++)
+                    now.add(to.getInt(i));
+        }
+        return now.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** The end points of the wires with the given numbers, sorted. */
+    private static String wires(JSONObject snapshot, int... numbers) {
+        java.util.TreeSet<String> set = new java.util.TreeSet<>();
+        for (int n : numbers) {
+            JSONObject w = snapshot.getJSONArray("wires").getJSONObject(n);
+            set.add("[" + w.getInt("x1") + "," + w.getInt("y1") + "," + w.getInt("x2") + "," + w.getInt("y2") + "]");
+        }
+        return set.toString();
+    }
+
     public void testRefusesOldStateNumbers() {
         int fsm = call("fsm.new", p()).getInt("fsmId");
         call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0));

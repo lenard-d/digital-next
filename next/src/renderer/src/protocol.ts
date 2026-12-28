@@ -30,6 +30,8 @@ export type Snapshot = {
   docId: number
   /** The version that last removed or reordered parts. An index from an older version can mean another part. */
   numbering: number
+  /** Wires that got other numbers since the last snapshot: old number to new numbers. A split wire has several. */
+  wireMap?: Record<number, number[]>
   version: number
   file: string | null
   modified: boolean

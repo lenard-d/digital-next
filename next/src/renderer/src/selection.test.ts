@@ -97,3 +97,12 @@ it('Cut gives up when the core is busy, and a late answer deletes nothing', asyn
   expect(core).toHaveBeenCalledTimes(1)
   expect(dn.writeClipboard).not.toHaveBeenCalled()
 })
+
+it('keeps the same wires selected when an edit reorders, joins or splits them', async () => {
+  const wire = { x1: 0, y1: 0, x2: 20, y2: 0, k: 'w' }
+  const wires = [wire, wire, wire, wire]
+  select({ elements: [1], wires: [0, 1, 3] })
+  vi.mocked(core).mockResolvedValue({ ...circuit(2), wires, wireMap: { 0: [2], 1: [0, 3], 3: [2] } })
+  await nudgeSelection(0, 20)
+  expect(activeDoc()?.selection).toEqual({ elements: [1], wires: [2, 0, 3] })
+})
