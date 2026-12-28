@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { command, delayAnswers, drag, launch, pin, quit } from './app'
+import { command, drag, launch, pin, quit } from './app'
 
 /** What happens to text in a property field when the next action starts before Enter. */
 
@@ -160,6 +160,20 @@ test('a click on another state keeps the typed name of the state before', async 
   await expect(states.nth(1).locator('.fsm-name')).not.toHaveText('Start')
   await quit(app)
 })
+
+/** The core works as usual, but the window gets the answers to `method` only after 1.5 seconds. */
+async function delayAnswers(app: ElectronApplication, method: string): Promise<void> {
+  await app.evaluate(({ ipcMain }, slow) => {
+    type Handler = (e: unknown, method: string, params: unknown) => Promise<unknown>
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const request = handlers.get('sidecar:request')!
+    handlers.set('sidecar:request', async (e, m, params) => {
+      const answer = await request(e, m, params)
+      if (m === slow) await new Promise((resolve) => setTimeout(resolve, 1500))
+      return answer
+    })
+  }, method)
+}
 
 test('text typed for a part that is being deleted does not go to another part', async () => {
   const { app, win } = await launch()

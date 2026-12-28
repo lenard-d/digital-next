@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { clickElement, command, delayAnswers, launch, quit } from './app'
+import { clickElement, command, launch, quit } from './app'
 
 /** What the user does while an answer of the core is on its way must not be lost or undone by it. */
 
@@ -23,6 +23,20 @@ function circuitFile(name: string, parts: string[]): string {
 }
 
 const inputs = (bits: number): string[] => ['A', 'B', 'C'].map((l, i) => part('In', 200 + i * 100, label(l) + (bits > 1 ? int('Bits', bits) : '')))
+
+/** The core works as usual, but the window gets the answers to `method` only after 1.5 seconds. */
+async function delayAnswers(app: ElectronApplication, method: string): Promise<void> {
+  await app.evaluate(({ ipcMain }, slow) => {
+    type Handler = (e: unknown, method: string, params: unknown) => Promise<unknown>
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const request = handlers.get('sidecar:request')!
+    handlers.set('sidecar:request', async (e, m, params) => {
+      const answer = await request(e, m, params)
+      if (m === slow) await new Promise((resolve) => setTimeout(resolve, 1500))
+      return answer
+    })
+  }, method)
+}
 
 test('the order sheet takes no changes while it applies, and a late answer closes no other sheet', async () => {
   const { app, win } = await launch()
