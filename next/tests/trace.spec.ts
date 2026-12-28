@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { resolve } from 'node:path'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { clickElement, command, elementIndex, launch, quit } from './app'
 
 test('trace a live wire by click and keyboard without toggling an input', async () => {
@@ -40,6 +42,39 @@ test('trace a live wire by click and keyboard without toggling an input', async 
     expect(bounds.height).toBeLessThan(canvas.height * 0.35)
     await command(app, 'simStop')
     await expect(panel).toHaveCount(0)
+  } finally {
+    await quit(app)
+  }
+})
+
+for (const hertz of [5, 100]) test(`trace a wire while a clock runs at ${hertz} Hz`, async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'dn-trace-')), 'clock.dig')
+  const entry = (key: string, value: string) => `<entry><string>${key}</string>${value}</entry>`
+  const clock = entry('runRealTime', '<boolean>true</boolean>') + entry('Frequency', `<int>${hertz}</int>`)
+  writeFileSync(file, `<circuit><version>2</version><attributes/><visualElements>
+    <visualElement><elementName>Clock</elementName><elementAttributes>${clock}</elementAttributes><pos x="0" y="0"/></visualElement>
+    <visualElement><elementName>Out</elementName><elementAttributes/><pos x="200" y="0"/></visualElement>
+  </visualElements><wires><wire><p1 x="0" y="0"/><p2 x="200" y="0"/></wire></wires></circuit>`)
+  const { app, win } = await launch()
+  try {
+    await command(app, 'openPath', file)
+    await command(app, 'simStart')
+    const panel = win.locator('.wire-trace')
+    await panel.getByRole('spinbutton').press('Enter')
+    await expect(panel.getByRole('status')).toContainText(/too fast|zu schnell/, { timeout: 3000 })
+    await expect(panel.getByRole('listitem').first()).toBeVisible()
+    // The list and the message stay. Before, they were hidden by each new frame.
+    const missing = await win.evaluate(async () => {
+      let count = 0
+      for (let i = 0; i < 40; i++) {
+        await new Promise((done) => setTimeout(done, 50))
+        if (!document.querySelector('.wire-trace li') || !document.querySelector('.wire-trace [role=status]')) count++
+      }
+      return count
+    })
+    expect(missing).toBe(0)
+    await expect(win.locator('.selection line')).toHaveCount(0)
+    if (hertz === 100) await win.screenshot({ path: 'test-results/trace-fast.png' })
   } finally {
     await quit(app)
   }

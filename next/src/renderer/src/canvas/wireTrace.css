@@ -31,3 +31,4 @@
   overflow-wrap: anywhere;
 }
 .wire-trace li { padding: var(--space-1); }
+.wire-trace p { margin: 0; }
