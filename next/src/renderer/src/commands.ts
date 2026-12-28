@@ -122,6 +122,21 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       )
     case 'delete': return run(deleteSelection())
     case 'selectAll': return selectAll()
+    case 'extract':
+      if (!d) return
+      if (d.sim) return toast(t('editLocked'))
+      if (!d.snapshot.file) return toast(t('extractSave'))
+      if (!d.selection.elements.length) return toast(t('extractSelect'))
+      return st.set({
+        prompt: {
+          title: t('extract'),
+          label: t('extractName'),
+          value: '',
+          onSubmit: (name) => void run(edit('doc.extract', {
+            name: name.trim(), revision: d.snapshot.revision, file: d.snapshot.file, ...d.selection,
+          }, undefined, d)),
+        },
+      })
     case 'rotate':
       if (useInsert.getState().floating) return run(rotateFloating())
       return run(rotateSelection())

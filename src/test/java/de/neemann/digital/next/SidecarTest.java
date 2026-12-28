@@ -763,6 +763,114 @@ public class SidecarTest extends TestCase {
         call("sim.stop", p("docId", doc));
     }
 
+    private JSONObject extraction(JSONObject snapshot, String name, int... parts) {
+        return p("docId", snapshot.getInt("docId"), "version", snapshot.getInt("version"),
+                "revision", snapshot.getInt("revision"), "file", snapshot.optString("file"),
+                "name", name, "elements", new JSONArray(parts));
+    }
+
+    public void testExtractRoundTripAndUndo() throws Exception {
+        File folder = Files.createTempDirectory("extract").toFile();
+        File parent = new File(folder, "Parent.dig");
+        int doc = gateCircuit("And");
+        JSONObject target = p("docId", doc);
+        JSONObject before = call("doc.save", p("docId", doc, "path", parent.getPath()));
+        JSONArray rows = call("analyse.run", target).getJSONArray("rows");
+        JSONObject after = call("doc.extract", extraction(before, "Logic", 2));
+        assertEquals("Logic.dig", after.getJSONArray("elements").getJSONObject(3).getString("name"));
+        assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+        assertFalse(call("doc.undo", target).getBoolean("modified"));
+        assertTrue(new File(folder, "Logic.dig").isFile());
+        assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+        call("doc.redo", target);
+        call("doc.save", p("docId", doc, "path", parent.getPath()));
+        call("doc.close", target);
+        int reopened = call("doc.open", p("path", parent.getPath())).getInt("docId");
+        assertTrue(rows.similar(call("analyse.run", p("docId", reopened)).getJSONArray("rows")));
+    }
+
+    public void testExtractRefusalsDoNotWrite() throws Exception {
+        File folder = Files.createTempDirectory("extract").toFile();
+        int doc = gateCircuit("Or");
+        assertTrue(fails("doc.extract", extraction(call("doc.snapshot", p("docId", doc)), "Logic", 2)));
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        assertTrue(fails("doc.extract", extraction(saved, "../Bad", 2)));
+        assertTrue(fails("doc.extract", extraction(saved, "Logic", 0, 2)));
+        assertTrue(fails("doc.extract", extraction(saved, "Logic", 3)));
+        assertTrue(fails("doc.extract", extraction(saved, "Logic").put("wires", new JSONArray("[0]"))));
+        File existing = new File(folder, "Taken.dig");
+        Files.writeString(existing.toPath(), "keep");
+        assertTrue(fails("doc.extract", extraction(saved, "Taken", 2)));
+        assertEquals("keep", Files.readString(existing.toPath()));
+        assertEquals(saved.getInt("version"), call("doc.snapshot", p("docId", doc)).getInt("version"));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        assertTrue(call("doc.extract", extraction(saved, "Logic", 2)).getBoolean("outdated"));
+        assertFalse(new File(folder, "Logic.dig").exists());
+    }
+
+    public void testExtractMajorityFanOut() throws Exception {
+        File file = new File("docs/demo/Mehrheit.dig");
+        int doc = call("doc.open", p("path", file.getAbsolutePath())).getInt("docId");
+        File folder = Files.createTempDirectory("majority").toFile();
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        JSONObject target = p("docId", doc);
+        JSONArray rows = call("analyse.run", target).getJSONArray("rows");
+        JSONObject after = call("doc.extract", extraction(saved, "Vote", 1, 2, 3, 4).put("wires", new JSONArray("[1,4,5]")));
+        JSONArray parts = after.getJSONArray("elements");
+        assertEquals(4, parts.getJSONObject(parts.length() - 1).getJSONArray("pins").length());
+        assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+    }
+
+    public void testExtractSplitter() throws Exception {
+        File file = new File(Resources.getRoot(), "dig/test/splitter/splitter1.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        File folder = Files.createTempDirectory("split").toFile();
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        assertCounts(call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0), 256, 0, false);
+        call("doc.extract", extraction(saved, "Slices", 0));
+        assertCounts(call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0), 256, 0, false);
+    }
+
+    public void testExtractRandomGateNetworks() throws Exception {
+        java.util.Random random = new java.util.Random(613);
+        String[] gates = {"And", "Or", "XOr", "NAnd", "NOr", "XNOr"};
+        for (int i = 0; i < 32; i++) {
+            int doc = call("doc.new", p()).getInt("docId");
+            JSONObject target = p("docId", doc);
+            for (int j = 0; j < 3; j++)
+                call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", j == 2 ? 60 : j * 40,
+                        "attrs", p("Label", "I" + j)));
+            for (int j = 0; j < 2; j++) {
+                JSONObject s = call("doc.insertElement", p("docId", doc, "name", gates[random.nextInt(gates.length)],
+                        "x", 160 + j * 200, "y", j * 20));
+                JSONArray pins = s.getJSONArray("elements").getJSONObject(3 + j).getJSONArray("pins");
+                for (int k = 0; k < pins.length(); k++) {
+                    JSONArray pin = pins.getJSONArray(k);
+                    if (pin.getInt(2) == 1)
+                        wire(doc, pin.getInt(0), 360 + j * 200, pin.getInt(1));
+                }
+            }
+            call("doc.insertElement", p("docId", doc, "name", "Out", "x", 560, "y", 40, "attrs", p("Label", "Y")));
+            wire(doc, 0, 160, 0);
+            wire(doc, 0, 160, 40);
+            wire(doc, 0, 360, 60);
+            File file = new File(Files.createTempDirectory("random").toFile(), "Parent.dig");
+            JSONObject saved = call("doc.save", p("docId", doc, "path", file.getPath()));
+            JSONObject before = call("analyse.run", target);
+            assertEquals(8, before.getJSONArray("rows").length());
+            JSONObject request = i % 2 == 0 ? extraction(saved, "Logic", 3, 4) : extraction(saved, "Logic", 3);
+            call("doc.extract", request);
+            JSONObject after = call("analyse.run", target);
+            for (String key : Arrays.asList("inputs", "outputs", "rows"))
+                assertTrue(i + ": " + key, before.getJSONArray(key).similar(after.getJSONArray(key)));
+            call("doc.close", target);
+        }
+    }
+
+    private void wire(int doc, int start, int end, int y) {
+        call("doc.insertWires", p("docId", doc, "points", new JSONArray(new int[][]{{start, y}, {end, y}})));
+    }
+
     public void testAnalysis() throws Exception {
         int doc = gateCircuit("And");
         JSONObject a = call("analyse.run", p("docId", doc));
