@@ -57,6 +57,32 @@ const de = {
   duplicate: 'Duplizieren',
   delete: 'Löschen',
   selectAll: 'Alles auswählen',
+  extract: 'Auswahl zur Unterschaltung machen…',
+  extractName: 'Name ohne .dig. Die neue Datei bleibt beim Rückgängigmachen erhalten.',
+  extractSave: 'Speichere zuerst die Schaltung.',
+  extractSelect: 'Wähle Gatter oder Splitter aus.',
+  extractDisconnected: 'Die Auswahl hat keine Verbindung zu anderen Teilen.',
+  extractLocked: 'Entsperre zuerst die Schaltung.',
+  extractGeneric: 'Eine generische Schaltung lässt sich hier nicht aufteilen.',
+  extractUnsupported: 'Entferne {0} aus der Auswahl. Dieses Bauteil kann nicht in die Unterschaltung.',
+  extractNotes: 'Die Notizen sind nicht lesbar. Prüfe sie zuerst.',
+  extractArrows: 'Entferne zuerst die Notizpfeile. Ihre Ziele könnten sich verschieben.',
+  extractBus: 'Eine ausgewählte Leitung ist bidirektional oder hat einen Tri-State-Ausgang. Lass die angeschlossenen Teile außerhalb.',
+  extractDrivers: 'Mehrere Ausgänge treiben dieselbe Leitung. Wähle andere Teile aus.',
+  extractNoDriver: 'Eine Leitung hat keinen Ausgang. Verbinde sie zuerst.',
+  extractInvalid: 'Nutze bis zu 64 Buchstaben, Ziffern, Leerzeichen, Unterstriche oder Bindestriche. Lass .dig weg.',
+  extractExists: '{0} ist schon vorhanden. Wähle einen anderen Namen.',
+  extractWrite: 'Die Datei lässt sich in diesem Ordner nicht erstellen. Prüfe die Schreibrechte und den freien Speicher.',
+  extractRoute: 'Kein Platz für eine sichere Verbindung. Schaffe Platz um die Auswahl.',
+  extractFailed: 'Die Unterschaltung lässt sich nicht erstellen. Prüfe die Verbindungen und starte die Simulation.',
+  extractKept: 'In der Hauptschaltung geblieben ({0}) · {1}.',
+  extractTunnels: 'Neue Tunnel verbinden die Leitungen.',
+  extractIn: 'Eingang',
+  extractOut: 'Ausgang',
+  extractClock: 'Takt',
+  extractText: 'Text',
+  extractTestcase: 'Testfall',
+  extractTunnel: 'Tunnel',
   rotate: 'Drehen',
   find: 'Suchen …',
   circuitSettings: 'Schaltungseinstellungen …',
@@ -407,6 +433,32 @@ const en: Record<StringKey, string> = {
   duplicate: 'Duplicate',
   delete: 'Delete',
   selectAll: 'Select All',
+  extract: 'Create subcircuit from selection…',
+  extractName: 'Name without .dig. Undo keeps the new file beside this circuit.',
+  extractSave: 'Save the circuit first.',
+  extractSelect: 'Select gates or splitters.',
+  extractDisconnected: 'The selection has no connections to other parts.',
+  extractLocked: 'Unlock the circuit first.',
+  extractGeneric: 'You cannot split a generic circuit.',
+  extractUnsupported: 'Deselect {0}. This part cannot move into the subcircuit.',
+  extractNotes: 'Cannot read the notes. Check them first.',
+  extractArrows: 'Remove the note arrows first. Their targets could move.',
+  extractBus: 'A connected wire is bidirectional or has a tri-state output. Deselect the parts on that wire.',
+  extractDrivers: 'Several outputs drive the same wire. Select other parts.',
+  extractNoDriver: 'A wire has no driver. Connect it to an output first.',
+  extractInvalid: 'Use up to 64 letters, digits, spaces, underscores or hyphens. Omit .dig.',
+  extractExists: '{0} already exists. Choose a different name.',
+  extractWrite: 'Cannot create the file in this folder. Check write permissions and free space.',
+  extractRoute: 'Cannot place and connect the block safely. Leave more space around the selection.',
+  extractFailed: 'Cannot create the subcircuit. Check the connections and run the simulation.',
+  extractKept: 'Kept in the parent ({0}) · {1}.',
+  extractTunnels: 'New tunnels connect the wires.',
+  extractIn: 'Input',
+  extractOut: 'Output',
+  extractClock: 'Clock',
+  extractText: 'Text',
+  extractTestcase: 'Test case',
+  extractTunnel: 'Tunnel',
   rotate: 'Rotate',
   find: 'Find…',
   circuitSettings: 'Circuit Settings…',
@@ -714,4 +766,24 @@ export function t(key: StringKey, ...args: (string | number)[]): string {
     s = s.replace(`{${i}}`, String(a))
   })
   return s
+}
+
+/** Extraction errors contain a stable message key and optionally a part or file name. */
+export function extractionError(message: string): string {
+  const [key, name] = message.split(':', 2)
+  return isExtractionKey(key) ? t(key, name ?? '') : t('extractFailed')
+}
+
+function isExtractionKey(key: string): key is StringKey {
+  return key.startsWith('extract') && Object.hasOwn(current, key)
+}
+
+export function extractionResult(kept: string[], addedTunnels: boolean): string {
+  const counts = new Map<string, number>()
+  for (const part of kept) counts.set(part, (counts.get(part) ?? 0) + 1)
+  const parts = [...counts].map(([part, count]) => {
+    const key = 'extract' + part
+    return count + ' × ' + (isExtractionKey(key) ? t(key) : part)
+  })
+  return [kept.length ? t('extractKept', kept.length, parts.join(', ')) : '', addedTunnels ? t('extractTunnels') : ''].filter(Boolean).join(' ')
 }

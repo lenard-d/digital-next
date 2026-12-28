@@ -262,6 +262,14 @@ public final class Sidecar {
             d.moveSelection(selection(p), new Vector(p.optInt("dx"), p.optInt("dy")), p.optInt("rot"));
             return snapshot(d);
         });
+        handlers.put("doc.extract", p -> {
+            DocumentSession d = editable(p);
+            if (p.getInt("revision") != d.getRevision() || d.getFile() != null && !d.getFile().getPath().equals(p.optString("file")))
+                return outdated();
+            ExtractSubcircuit extraction = new ExtractSubcircuit(d, selection(p));
+            extraction.create(p.getString("name"));
+            return snapshot(d).put("kept", extraction.kept()).put("addedTunnels", extraction.addedTunnels());
+        });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);
             d.deleteSelection(selection(p));
