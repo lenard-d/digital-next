@@ -8,6 +8,8 @@ import {
 import { cancelFloating, useInsert, type Floating } from './insert'
 import type { ElementInfo, Snapshot, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
+import { canSwap } from './swap'
+import { SwapPopover } from './SwapPopover'
 import { t } from '../../../shared/i18n'
 import { dn } from '../api'
 
@@ -438,7 +440,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   }
 
   // Right click: select what is under the pointer and show the native context menu.
-  const onContextMenu = (e: React.MouseEvent): void => {
+  const onContextMenu = async (e: React.MouseEvent): Promise<void> => {
     e.preventDefault()
     if (sim) return
     const p = world(e)
@@ -451,9 +453,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     select(sel)
     const has = sel.elements.length + sel.wires.length > 0
     const el = ei >= 0 ? elements[ei] : null
+    const swap = await canSwap(sel.elements.map((i) => elements[i]))
     const items = has
       ? [
           ...(el?.file ? [{ id: 'openPath:' + el.file, label: t('openSubcircuit') }, { id: '-', label: '' }] : []),
+          ...(swap ? [{ id: 'swapPart', label: t('swapPart') }] : []),
           { id: 'rotate', label: t('rotate') },
           { id: 'duplicate', label: t('duplicate') },
           { id: 'copy', label: t('copy') },
@@ -614,7 +618,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       }}
       onDoubleClick={onDoubleClick}
       onWheel={onWheel}
-      onContextMenu={onContextMenu}
+      onContextMenu={(e) => run(onContextMenu(e))}
     >
       <svg className="canvas-svg" width={size.w} height={size.h}>
         <defs>
@@ -655,6 +659,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
         </g>
       </svg>
       {empty && !sim && <EmptyState />}
+      <SwapPopover doc={doc} view={view} size={size} />
       {editValue && (
         <InputPopover
           value={editValue}
