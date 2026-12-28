@@ -10,6 +10,9 @@ type Props = { snapshot: Snapshot; view: View; size: { w: number; h: number }; r
 // `before` holds the notes that an edit starts from. The core refuses the edit if they changed since.
 type Drag = { before: Note[]; index: number; start: Pt; arrow: boolean; preview?: Note }
 
+/** The keys act on the circuit again. A button of the notes would keep them. */
+const focusCanvas = (): void => void window.dispatchEvent(new CustomEvent('dn-view', { detail: 'focusCanvas' }))
+
 export function CircuitNotes({ snapshot, view, size, running }: Props): React.JSX.Element | null {
   const notes = snapshot.notes ?? []
   const [busy, setBusy] = useState(false)
@@ -101,7 +104,10 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
           setHidden(false)
           setDraft({ before: notes, index: notes.length, note: { text: '', ...world(size.w / 2, size.h / 4) } })
         }}>{t('addNote')}</button>}
-        {!!notes.length && <button onClick={() => setHidden(!hidden)}>{hidden ? t('showNotes') : t('hideNotes')}</button>}
+        {!!notes.length && <button onClick={() => {
+          setHidden(!hidden)
+          focusCanvas()
+        }}>{hidden ? t('showNotes') : t('hideNotes')}</button>}
         {!snapshot.notes && <span role="alert">{t('notesError')}</span>}
         {!draft && failure && <span role="alert">{failure}</span>}
       </div>

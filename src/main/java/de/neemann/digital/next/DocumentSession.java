@@ -435,14 +435,12 @@ public final class DocumentSession {
     }
 
     /**
-     * Applies the saves that happened while this document simulated.
-     *
-     * @throws IOException IOException
+     * @return the files that were saved while this document simulated. The next call returns only newer ones.
      */
-    public void applyFilesSavedLater() throws IOException {
-        for (File f : savedDuringSimulation)
-            fileSaved(f);
+    public List<File> takeFilesSavedLater() {
+        List<File> files = new ArrayList<>(savedDuringSimulation);
         savedDuringSimulation.clear();
+        return files;
     }
 
     /**

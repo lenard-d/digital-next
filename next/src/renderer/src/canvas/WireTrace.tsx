@@ -82,7 +82,11 @@ export function WireTrace({ trace, wires }: { trace: ReturnType<typeof useWireTr
     <aside className="wire-trace" aria-label={t('traceTitle')}
       onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}
       onWheel={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
-      onKeyDown={e => { if (e.key === 'Escape') setTarget(null) }}>
+      onKeyDown={e => {
+        if (e.key !== 'Escape' || !target) return
+        setTarget(null)
+        e.stopPropagation() // Escape also stops the simulation.
+      }}>
       <form onSubmit={e => {
         e.preventDefault()
         if (wire) setTarget({ wire: Number(number) - 1, bit: 0 })

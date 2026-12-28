@@ -5,7 +5,7 @@ import { activeDoc, useActiveDoc, useActiveMachine, useStore, applyFrame, toast,
 import { Canvas } from './canvas/Canvas'
 import { Palette } from './palette/Palette'
 import { Inspector } from './inspector/Inspector'
-import { applySnapshot, run, showSimError, openPath, refreshFromDisk } from './actions'
+import { applySnapshot, loadLibrary, run, showSimError, openPath, refreshFromDisk } from './actions'
 import { installShortcuts, runCommand, runMenuCommand } from './commands'
 import { dn, core } from './api'
 import type { SimError, SimFrame, Snapshot } from './protocol'
@@ -45,6 +45,7 @@ export function App(): React.JSX.Element {
       dn.onSidecarEvent((name, params) => {
         if (name === 'sim.frame') applyFrame(params as SimFrame)
         else if (name === 'doc.changed') applySnapshot(params as Snapshot)
+        else if (name === 'lib.changed') run(loadLibrary((params as { docId: number }).docId))
         else if (name === 'sim.error') {
           const e = params as SimError
           if (e.docId !== undefined) showSimError(e.docId, e)
@@ -95,6 +96,7 @@ export function App(): React.JSX.Element {
   const onDrop = (e: React.DragEvent): void => {
     e.preventDefault()
     setDropping(false)
+    if (blockedByNote()) return
     for (const f of Array.from(e.dataTransfer.files)) {
       const path = dn.pathForFile(f)
       if (/\.(dig|fsm|tru)$/i.test(path)) run(openPath(path))
