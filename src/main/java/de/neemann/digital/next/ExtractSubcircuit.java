@@ -32,6 +32,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,7 +56,7 @@ final class ExtractSubcircuit {
     private final SubcircuitWiring inside;
     private final Set<VisualElement> selected;
 
-    private final JSONArray kept = new JSONArray();
+    private final List<VisualElement> kept = new ArrayList<>();
     private final Set<String> names = new HashSet<>();
     private boolean tunnels;
 
@@ -75,10 +76,16 @@ final class ExtractSubcircuit {
             if (selected.contains(part))
                 inner.add(part);
         outer.getElements().removeAll(selected);
+        inside.markExistingParts();
+        outside.markExistingParts();
     }
 
     JSONArray kept() {
-        return kept;
+        JSONArray result = new JSONArray();
+        for (VisualElement part : kept)
+            if (outer.getElements().contains(part))
+                result.put(part.getElementName());
+        return result;
     }
 
     boolean addedTunnels() {
@@ -98,7 +105,7 @@ final class ExtractSubcircuit {
                 continue;
             if (Arrays.asList("In", "Out", "Clock", "Text", "Testcase", "Tunnel").contains(name)) {
                 selected.remove(part);
-                kept.put(name);
+                kept.add(part);
             } else if (!LOGIC.contains(name))
                 throw new IOException("extractUnsupported:" + name);
         }
@@ -173,11 +180,26 @@ final class ExtractSubcircuit {
         List<Wire> lines = net.getWires();
         if (lines != null)
             outer.getWires().removeAll(lines);
-        if (port.external.isEmpty()) {
+        // Tunnels on a net entirely inside the selection must move with both gates.
+        if (net.getPins().stream().allMatch(pin -> selected.contains(owners.get(pin))
+                || owners.get(pin).equalsDescription(Tunnel.DESCRIPTION))) {
+            for (Pin pin : net.getPins())
+                selected.add(owners.get(pin));
             if (lines != null)
                 inner.getWires().addAll(lines);
             inside.keep(net);
         } else {
+            for (Pin pin : net.getPins()) {
+                VisualElement part = owners.get(pin);
+                Vector pos = pin.getPos();
+                if (part.equalsDescription(Tunnel.DESCRIPTION) && port.internal.contains(pos)
+                        && Collections.frequency(port.external, pos) == 1
+                        && (lines == null || lines.stream().noneMatch(w -> w.p1.equals(pos) || w.p2.equals(pos)))) {
+                    // The block pin replaces this tunnel. Nothing else holds it in the parent.
+                    outer.getElements().remove(part);
+                    port.external.remove(pos);
+                }
+            }
             ports.add(port);
         }
     }

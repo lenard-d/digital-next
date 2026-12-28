@@ -6,6 +6,9 @@
 package de.neemann.digital.next;
 
 import de.neemann.digital.draw.elements.Circuit;
+import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.elements.Wire;
+import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.integration.Resources;
@@ -891,6 +894,55 @@ public class SidecarTest extends TestCase {
         } finally {
             assertTrue(folder.setWritable(true));
         }
+    }
+
+    public void testExtractAvoidsPinInMiddleOfWire() {
+        ShapeFactory shapes = new ShapeFactory(new ElementLibrary());
+        Circuit parent = new Circuit();
+        parent.getWires().add(new Wire(new Vector(100, 0), new Vector(100, 200)));
+        SubcircuitWiring wiring = new SubcircuitWiring(parent, shapes);
+        wiring.start();
+        VisualElement part = new VisualElement("In").setShapeFactory(shapes);
+        parent.add(part.setPos(new Vector(100, 80)));
+        assertFalse(wiring.valid());
+        part.setPos(new Vector(100, 0));
+        assertTrue(wiring.valid());
+    }
+
+    public void testExtractDirectTunnelAtInputAndOutput() throws Exception {
+        extractTunnelChain(1);
+    }
+
+    public void testExtractDirectTunnelBetweenSelectedGates() throws Exception {
+        extractTunnelChain(1, 2);
+    }
+
+    private void extractTunnelChain(int... selection) throws Exception {
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject target = p("docId", doc);
+        String[] parts = {"In", "Not", "Not", "Out"};
+        for (int i = 0; i < parts.length; i++)
+            call("doc.insertElement", p("docId", doc, "name", parts[i], "x", i * 200, "y", 0,
+                    "attrs", p("Label", "P" + i)));
+        JSONArray elements = call("doc.snapshot", target).getJSONArray("elements");
+        for (int i = 0; i < elements.length(); i++) {
+            JSONArray pins = elements.getJSONObject(i).getJSONArray("pins");
+            for (int j = 0; j < pins.length(); j++) {
+                JSONArray pin = pins.getJSONArray(j);
+                int link = pin.getInt(2) == 1 ? i : i - 1;
+                call("doc.insertElement", p("docId", doc, "name", "Tunnel", "x", pin.getInt(0),
+                        "y", pin.getInt(1), "attrs", p("NetName", "T" + link)));
+            }
+        }
+        File folder = Files.createTempDirectory("direct").toFile();
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        JSONArray rows = call("analyse.run", target).getJSONArray("rows");
+        JSONArray after = call("doc.extract", extraction(saved, "Logic", selection)).getJSONArray("elements");
+        for (int i = 0; i < after.length(); i++)
+            if (after.getJSONObject(i).getString("name").equals("Logic.dig"))
+                assertEquals(2, after.getJSONObject(i).getJSONArray("pins").length());
+        assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+        assertTrue(saved.getJSONArray("elements").similar(call("doc.undo", target).getJSONArray("elements")));
     }
 
     public void testExtractSplitter() throws Exception {

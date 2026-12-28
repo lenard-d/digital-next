@@ -17,6 +17,7 @@ import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.model.Net;
 import de.neemann.digital.draw.model.NetList;
 
+import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,10 +37,15 @@ final class SubcircuitWiring {
     private final List<Wire> original = new ArrayList<>();
     private final Set<Net> retained = new HashSet<>();
     private int count;
+    private int existingParts;
 
     SubcircuitWiring(Circuit circuit, ShapeFactory shapes) {
         this.circuit = circuit;
         this.shapes = shapes;
+    }
+
+    void markExistingParts() {
+        existingParts = circuit.getElements().size();
     }
 
     void start() {
@@ -185,6 +191,15 @@ final class SubcircuitWiring {
             if (net == null || !seen.add(net) || !points.stream().allMatch(net::contains))
                 return false;
         }
+        // Drawing from a pin in the middle of another wire would join the two nets.
+        for (VisualElement part : circuit.getElements().subList(existingParts, circuit.getElements().size()))
+            for (Pin pin : part.getPins()) {
+                Vector pos = pin.getPos();
+                for (Wire wire : circuit.getWires())
+                    if (!pos.equals(wire.p1) && !pos.equals(wire.p2)
+                            && Line2D.ptSegDistSq(wire.p1.x, wire.p1.y, wire.p2.x, wire.p2.y, pos.x, pos.y) < 1)
+                        return false;
+            }
         for (Vector p : unused)
             if (actual.getNetOfPos(p) != null)
                 return false;
