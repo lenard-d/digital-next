@@ -7,6 +7,7 @@ import {
 import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
 import { t } from '../../shared/i18n'
+import { openRename } from './rename/RenameSheet'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
 import { core, dn } from './api'
 import { exportImage, exportHdl, exportZip } from './exporting'
@@ -115,6 +116,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'find':
     case 'commandPalette':
       return st.set({ commandOpen: true })
+    case 'renameSignal': return run(openRename())
     case 'circuitSettings':
       if (d) st.setDoc(d.id, () => ({ selection: { elements: [], wires: [] } }))
       return st.set({ inspectorOpen: true })
@@ -328,6 +330,7 @@ export function installShortcuts(): () => void {
       return
     }
     if (e.key === 'Backspace' || e.key === 'Delete') runCommand('delete')
+    else if ((key === 'n' || key === 'f2') && !e.repeat) runCommand('renameSignal')
     else if (key === 'r' && !e.repeat) runCommand('rotate')
     else if (key === 'l') {
       const last = useStore.getState().recentElements[0]

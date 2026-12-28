@@ -22,6 +22,7 @@ import { OrderSheet } from './shell/OrderSheet'
 import { PromptSheet } from './shell/PromptSheet'
 import { MemorySheet } from './shell/MemorySheet'
 import { FolderTestsSheet } from './shell/FolderTestsSheet'
+import { RenameSheet } from './rename/RenameSheet'
 import { UpdateNotice } from './shell/UpdateNotice'
 import { FsmEditor } from './fsm/FsmEditor'
 import { machineToTable, requestAddState } from './fsm/machines'
@@ -146,6 +147,7 @@ export function App(): React.JSX.Element {
       {statsOpen && doc && <StatsSheet doc={doc} />}
       {orderKind && doc && <OrderSheet doc={doc} kind={orderKind} />}
       {prompt && <PromptSheet key={prompt.title} />}
+      <RenameSheet />
       <FolderTestsSheet />
       {memoryOf !== null && doc?.sim && <MemorySheet doc={doc} element={memoryOf} />}
       {helpFor !== null && <ComponentHelp name={helpFor} />}

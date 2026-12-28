@@ -94,6 +94,29 @@ public final class CustomShapeDescription implements Iterable<CustomShapeDescrip
     }
 
     /**
+     * @param name the name of a pin
+     * @return true if this shape has a pin with this name
+     */
+    public boolean hasPin(String name) {
+        return pins.containsKey(name);
+    }
+
+    /**
+     * Creates a copy in which one pin has another name
+     *
+     * @param oldName the name of the pin
+     * @param newName the new name
+     * @return the copy
+     */
+    public CustomShapeDescription renamePin(String oldName, String newName) {
+        HashMap<String, Pin> renamed = new HashMap<>(pins);
+        Pin pin = renamed.remove(oldName);
+        if (pin != null)
+            renamed.put(newName, pin);
+        return new CustomShapeDescription(renamed, drawables, label);
+    }
+
+    /**
      * @return true if shape is empty
      */
     public boolean isEmpty() {

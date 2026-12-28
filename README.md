@@ -13,6 +13,7 @@ Digital Next keeps Digital's simulation core and file format and replaces the Sw
 - **Simulation without extra windows:** values, timing diagram, terminal, keyboard, LED matrix, graphics card, VGA and RAM contents live in panels.
 - **Tests and analysis in one place:** test results with expected and found values side by side; truth tables you can edit, minimized expressions, K-maps and a state machine editor.
 - **Native app:** menu bar, shortcuts, tabs, dark mode, file association for `.dig`, bundled Java runtime.
+- **Rename a signal:** select a tunnel or a part with a label and press **N**. All tunnels of the net, the test cases and the order of the measured values change together.
 
 The full comparison with Digital v0.31 is in [FEATURES.md](FEATURES.md). Design decisions are in [PLAN.md](PLAN.md), the redesign with before/after screenshots in [REDESIGN.md](REDESIGN.md).
 
