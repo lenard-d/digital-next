@@ -5,20 +5,20 @@
  */
 package de.neemann.digital.next;
 
-import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.core.element.ElementTypeDescription;
-import de.neemann.digital.draw.library.ElementNotFoundException;
-import de.neemann.digital.draw.shapes.ShapeFactory;
+import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.VisualElement;
 import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
+import de.neemann.digital.draw.library.ElementNotFoundException;
 import de.neemann.digital.draw.model.ModelCreator;
 import de.neemann.digital.draw.model.ModelEntry;
 import de.neemann.digital.draw.model.Net;
 import de.neemann.digital.draw.model.NetList;
+import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.undo.Modification;
 import org.json.JSONArray;
 
@@ -54,7 +54,7 @@ final class ExtractSubcircuit {
 
     ExtractSubcircuit(DocumentSession doc, ItemSelection selection) throws Exception {
         this.doc = doc;
-        if (doc.getFile() == null)
+        if (doc.getFile() == null || !doc.getFile().isFile())
             throw new IOException("Save the circuit before creating a subcircuit.");
         outer = doc.getCircuit().createDeepCopy();
         outside = new SubcircuitWiring(outer);
@@ -82,6 +82,8 @@ final class ExtractSubcircuit {
     }
 
     private void checkParts() throws IOException {
+        if (outer.getAttributes().get(Keys.LOCKED_MODE))
+            throw new IOException("Unlock this circuit before extracting parts.");
         if (outer.getAttributes().get(Keys.IS_GENERIC))
             throw new IOException("Generic circuits cannot be split.");
         for (VisualElement part : outer.getElements()) {
@@ -197,7 +199,11 @@ final class ExtractSubcircuit {
         inside.verify();
         new ModelCreator(inner.createDeepCopy(), doc.getLibrary()).createModel(false);
 
-        // Ask Digital for the real pin positions before the file exists.
+        addBlock(file, left, top, byName);
+    }
+
+    // Ask Digital for the real pin positions before the file exists.
+    private void addBlock(File file, int left, int top, Map<String, Port> byName) throws Exception {
         ElementTypeDescription type = ElementLibrary.createCustomDescription(file, inner, doc.getLibrary());
         ElementLibrary preview = new ElementLibrary() {
             @Override

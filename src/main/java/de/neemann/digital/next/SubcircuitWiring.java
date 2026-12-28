@@ -57,20 +57,28 @@ final class SubcircuitWiring {
                 line(end, pin);
                 continue;
             }
-            int x = Math.round((end.x + pin.x) / 40f) * 20;
-            if (pins.size() == 1 && Math.abs(pin.y - end.y) > 80 && !bends.contains(pin.x))
-                x = pin.x;
-            int step = 20 * Integer.signum(end.x - pin.x) * Integer.signum(pin.y - end.y);
-            while (bends.contains(x) && Math.abs(x + step - end.x) < Math.abs(pin.x - end.x)
-                    && Math.abs(x + step - pin.x) < Math.abs(pin.x - end.x))
-                x += step;
-            bends.add(x);
+            int x = bendColumn(end, pin, pins.size() == 1);
             Vector a = new Vector(x, end.y);
             Vector b = new Vector(x, pin.y);
             line(end, a);
             line(a, b);
             line(b, pin);
         }
+    }
+
+    // Prefer a separate column for each bend. A rotated gate can have both inputs on the same row.
+    private int bendColumn(Vector end, Vector pin, boolean single) {
+        final int mid = Math.round((end.x + pin.x) / 40f) * 20;
+        int x = mid;
+        if (single && !bends.contains(pin.x)
+                && (Math.abs(pin.y - end.y) > 80 || circuit.getWires().stream().anyMatch(w -> w.contains(new Vector(mid, pin.y)))))
+            x = pin.x;
+        int step = 20 * Integer.signum(end.x - pin.x) * Integer.signum(pin.y - end.y);
+        while (bends.contains(x) && Math.abs(x + step - end.x) < Math.abs(pin.x - end.x)
+                && Math.abs(x + step - pin.x) < Math.abs(pin.x - end.x))
+            x += step;
+        bends.add(x);
+        return x;
     }
 
     private void line(Vector a, Vector b) {

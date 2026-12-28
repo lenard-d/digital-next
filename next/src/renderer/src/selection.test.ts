@@ -106,3 +106,13 @@ it('keeps the same wires selected when an edit reorders, joins or splits them', 
   await nudgeSelection(0, 20)
   expect(activeDoc()?.selection).toEqual({ elements: [1], wires: [2, 0, 3] })
 })
+
+it('ignores a late extraction result after another edit has changed the circuit', async () => {
+  const answer = holdAnswer(circuit(2, 2))
+  const extraction = edit('doc.extract', { elements: [0], name: 'Vote' })
+  useStore.getState().setDoc(1, () => ({ snapshot: circuit(3, 2), selection: B }))
+  answer()
+  await extraction
+  expect(activeDoc()?.snapshot.version).toBe(3)
+  expect(activeDoc()?.selection).toEqual(B)
+})

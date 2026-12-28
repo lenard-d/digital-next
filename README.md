@@ -8,6 +8,7 @@ Digital Next keeps Digital's simulation core and file format and replaces the Sw
 ## What is different
 
 - **Edit like a modern editor:** drag parts from a searchable palette, drag wires from pins, branch from any wire, move parts with their wires attached, undo everything.
+- **Create a subcircuit:** Save the circuit, select gates or splitters and use **Edit > Create subcircuit from selection**. Enter a name without `.dig`. The new file goes beside the parent. Undo restores the selection's parts and wires in one step and keeps the new file.
 - **Properties next to the canvas:** no modal dialogs; every change applies at once.
 - **Compare circuits:** use File to compare the current circuit with the version that you opened or with another .dig file. Select a difference to zoom to the part or wire in both drawings.
 - **Auto save:** a circuit or state machine with a file saves itself one second after the last change. **File > Auto Save** turns it off. **File > Revert to Opened Version** brings back the file as it was when you opened it; undo brings your changes back.

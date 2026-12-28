@@ -74,6 +74,8 @@ export async function openDialog(): Promise<void> {
 
 /** Replaces the snapshot of a document after an edit. */
 export function applySnapshot(s: Snapshot, selection?: Selection): void {
+  const current = useStore.getState().docs.find((d) => d.id === s.docId)
+  if (!current || current.snapshot.version > s.version) return
   cacheItems(s.elements)
   cacheItems(s.wires)
   useStore.getState().setDoc(s.docId, (d) => ({
@@ -111,7 +113,10 @@ export async function edit(method: string, params: Record<string, unknown>, sele
       toast(t('editOutdated'), 'error')
       return null
     }
-    if (s) applySnapshot(s, selection)
+    if (s) {
+      applySnapshot(s, selection)
+      if (method === 'doc.extract') await loadLibrary(d.id)
+    }
     return s
   })
 }

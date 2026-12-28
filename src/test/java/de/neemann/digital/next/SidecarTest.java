@@ -808,6 +808,36 @@ public class SidecarTest extends TestCase {
         assertFalse(new File(folder, "Logic.dig").exists());
     }
 
+    public void testExtractRotatedGateAndDuplicateLabels() throws Exception {
+        int doc = gateCircuit("And");
+        call("doc.move", p("docId", doc, "elements", new JSONArray("[2]"), "rot", 1));
+        call("doc.setAttrs", p("docId", doc, "element", 3, "values", p("Label", "A")));
+        File folder = Files.createTempDirectory("rotated").toFile();
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        JSONObject result = call("doc.extract", extraction(saved, "Rotated", 2));
+        JSONArray pins = result.getJSONArray("elements").getJSONObject(3).getJSONArray("pins");
+        Set<String> names = new HashSet<>();
+        for (int i = 0; i < pins.length(); i++)
+            names.add(pins.getJSONArray(i).getString(3));
+        assertEquals(new HashSet<>(Arrays.asList("A", "B", "A_2")), names);
+        JSONObject child = call("doc.open", p("path", new File(folder, "Rotated.dig").getPath()));
+        assertEquals(1, child.getJSONArray("elements").getJSONObject(0).getInt("rot"));
+    }
+
+    public void testExtractRejectsArrowsAndMultipleDrivers() throws Exception {
+        int doc = gateCircuit("And");
+        File folder = Files.createTempDirectory("refuse").toFile();
+        call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        JSONArray notes = new JSONArray().put(p("text", "Gate", "x", 0, "y", -40, "arrow", p("x", 120, "y", 20)));
+        JSONObject noted = call("doc.notes", p("docId", doc, "before", new JSONArray(), "notes", notes));
+        assertTrue(fails("doc.extract", extraction(noted, "Logic", 2)));
+        assertTrue(notes.similar(call("doc.snapshot", p("docId", doc)).getJSONArray("notes")));
+        call("doc.undo", p("docId", doc));
+        JSONObject shorted = call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,0],[0,40]]")));
+        assertTrue(fails("doc.extract", extraction(shorted, "Logic", 2)));
+        assertFalse(new File(folder, "Logic.dig").exists());
+    }
+
     public void testExtractMajorityFanOut() throws Exception {
         File file = new File("docs/demo/Mehrheit.dig");
         int doc = call("doc.open", p("path", file.getAbsolutePath())).getInt("docId");
@@ -827,7 +857,9 @@ public class SidecarTest extends TestCase {
         File folder = Files.createTempDirectory("split").toFile();
         JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
         assertCounts(call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0), 256, 0, false);
+        assertTrue(fails("doc.extract", extraction(saved, "Slices", 0, 5)));
         call("doc.extract", extraction(saved, "Slices", 0));
+        call("doc.save", p("docId", doc));
         assertCounts(call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0), 256, 0, false);
     }
 
