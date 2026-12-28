@@ -339,6 +339,7 @@ public final class Sidecar {
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         EditTools.register(this, handlers);
+        CircuitNotes.register(this, handlers);
     }
 
     private JSONObject renderItems(List<Movable> items) {
@@ -480,6 +481,8 @@ public final class Sidecar {
         o.put("canUndo", d.getUndo().undoAvailable());
         o.put("canRedo", d.getUndo().redoAvailable());
         o.put("canRevert", d.canRevertToOpened());
+        JSONArray notes = CircuitNotes.read(d.getCircuit());
+        o.put("notes", notes == null ? JSONObject.NULL : notes);
         if (d.getUndo().undoAvailable())
             o.put("undoLabel", d.getUndo().getUndoModification().toString());
         if (d.getUndo().redoAvailable())

@@ -947,6 +947,58 @@ public class SidecarTest extends TestCase {
         f.delete();
     }
 
+    /** For example text that was typed directly before, and whose answer comes later. */
+    public void testNoteConflictsOnlyWithOtherNotes() {
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONArray none = new JSONArray();
+        JSONArray one = new JSONArray().put(p("text", "A", "x", 0, "y", 0));
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
+        JSONObject s = call("doc.notes", p("docId", doc, "notes", one, "before", none));
+        assertTrue(one.similar(s.getJSONArray("notes")));
+        assertTrue(call("doc.notes", p("docId", doc, "notes", none, "before", none)).isNull("value"));
+        assertTrue(one.similar(call("doc.snapshot", p("docId", doc)).getJSONArray("notes")));
+    }
+
+    public void testNotesFollowSaveAsUndoRevertAndConflictChecks() throws Exception {
+        File dir = Files.createTempDirectory("dn-notes").toFile();
+        File file = new File(dir, "example.dig");
+        int doc = call("doc.open", p("path", findAnyWithTests().getPath())).getInt("docId");
+        JSONObject saved = call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] original = Files.readAllBytes(file.toPath());
+        JSONObject request = p("docId", doc);
+        JSONObject before = call("test.run", request);
+        JSONArray items = new JSONArray();
+        assertEquals(0, saved.getJSONArray("notes").length());
+        for (int i = 0; i < 32; i++) {
+            JSONArray old = new JSONArray(items.toString());
+            items.put(p("text", "Ä <signal> " + i, "x", -i, "y", i, "arrow", p("x", 5, "y", 7)));
+            saved = call("doc.notes", p("docId", doc, "notes", items, "before", old));
+            assertTrue(saved.getBoolean("modified"));
+            assertTrue(items.similar(saved.getJSONArray("notes")));
+        }
+        assertEquals(31, call("doc.undo", request).getJSONArray("notes").length());
+        assertTrue(items.similar(call("doc.redo", request).getJSONArray("notes")));
+        assertTrue(before.getJSONArray("cases").similar(call("test.run", request).getJSONArray("cases")));
+        File copy = new File(dir, "copy.dig");
+        call("doc.save", p("docId", doc, "path", copy.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
+        assertTrue(items.similar(call("doc.open", p("path", copy.getPath())).getJSONArray("notes")));
+        File zip = new File(dir, "copy.zip");
+        call("export.zip", p("docId", doc, "path", zip.getPath()));
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) {
+            String xml = new String(z.getInputStream(z.getEntry(copy.getName())).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(xml.contains("DigitalNextNotes"));
+        }
+        call("doc.notes", p("docId", doc, "notes", new JSONArray(), "before", items));
+        call("doc.save", p("docId", doc, "path", copy.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(copy.toPath())));
+        call("doc.undo", request);
+        assertEquals(0, call("doc.revert", request).getJSONArray("notes").length());
+        Files.writeString(copy.toPath(), "external change");
+        assertTrue(call("doc.save", p("docId", doc, "path", copy.getPath(), "ifUnchanged", true)).getBoolean("conflict"));
+        assertEquals("external change", Files.readString(copy.toPath()));
+    }
+
     public void testStateMachine() throws Exception {
         JSONObject f = call("fsm.new", p());
         int id = f.getInt("fsmId");
