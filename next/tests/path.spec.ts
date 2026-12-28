@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { command, launch, quit } from './app'
@@ -68,6 +68,36 @@ test('auto save does not hide the path, and an edit removes it for good', async 
   await win.keyboard.press('ArrowRight')
   await expect(bar).toHaveCount(0)
   await expect(tab).not.toHaveClass(/modified/)
+  await expect(bar).toHaveCount(0)
+  await quit(app)
+  rmSync(dir, { recursive: true })
+})
+
+test('a change in a subcircuit removes the path of the main circuit', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dn-path-'))
+  const part = (name: string, x: number, y: number, label?: string): string =>
+    `<visualElement><elementName>${name}</elementName><elementAttributes>${label ? `<entry><string>Label</string><string>${label}</string></entry>` : ''}</elementAttributes><pos x="${x}" y="${y}"/></visualElement>`
+  const circuit = (...parts: string[]): string =>
+    `<?xml version="1.0" encoding="utf-8"?><circuit><version>2</version><attributes/><visualElements>${parts.join('')}</visualElements><wires/></circuit>`
+  writeFileSync(join(dir, 'sub.dig'), circuit(part('In', 0, 0, 'A'), part('Not', 0, 0), part('Not', 40, 0), part('Out', 80, 0, 'Y')))
+  writeFileSync(join(dir, 'main.dig'), circuit(part('In', 0, 0, 'A'), part('sub.dig', 0, 0), part('Out', 60, 0, 'Y')))
+  const { app, win } = await launch()
+  await command(app, 'openPath', join(dir, 'main.dig'))
+  await expect(win.locator('.elements > g')).toHaveCount(3)
+  const bar = win.locator('.path-bar')
+  await command(app, 'pathLen')
+  await expect(bar).toContainText('2')
+
+  await command(app, 'openPath', join(dir, 'sub.dig'))
+  await expect(win.locator('.tab.active')).toHaveAttribute('title', join(dir, 'sub.dig'))
+  await expect(bar).toHaveCount(0)
+  await command(app, 'selectAll')
+  await win.keyboard.press('ArrowRight')
+  await expect(win.locator('.tab.active')).toHaveClass(/modified/)
+  await expect(win.locator('.tab.active')).not.toHaveClass(/modified/)
+  await command(app, 'openPath', join(dir, 'main.dig'))
+  await expect(win.locator('.tab.active')).toHaveAttribute('title', join(dir, 'main.dig'))
+  await expect(win.locator('.elements > g')).toHaveCount(3)
   await expect(bar).toHaveCount(0)
   await quit(app)
   rmSync(dir, { recursive: true })

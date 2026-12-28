@@ -5,15 +5,23 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.BitsException;
 import de.neemann.digital.core.Model;
 import de.neemann.digital.core.Node;
 import de.neemann.digital.core.NodeException;
 import de.neemann.digital.core.NodeInterface;
 import de.neemann.digital.core.ObservableValue;
+import de.neemann.digital.core.ObservableValues;
 import de.neemann.digital.core.Observer;
+import de.neemann.digital.core.element.Key;
 import de.neemann.digital.core.element.Keys;
+import de.neemann.digital.core.element.PinDescriptions;
 import de.neemann.digital.core.io.Out;
+import de.neemann.digital.core.memory.Counter;
+import de.neemann.digital.core.memory.CounterPreset;
+import de.neemann.digital.core.memory.RAMInterface;
 import de.neemann.digital.core.switching.PlainSwitch;
+import de.neemann.digital.core.wiring.Splitter;
 import de.neemann.digital.core.wiring.bus.CommonBusValue;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Pin;
@@ -52,6 +60,8 @@ final class LongestPath {
         private final Signal from;
         private final Signal to;
         private final NodeInterface node;
+        /** Bundles between the two signals. They are only for the marks. */
+        private final Set<ObservableValue> via = Collections.newSetFromMap(new IdentityHashMap<>());
 
         private Edge(Signal from, Signal to, NodeInterface node) {
             this.from = from;
@@ -77,7 +87,7 @@ final class LongestPath {
         private Edge best;
 
         private boolean isStart() {
-            return before.isEmpty() && driver != null && !values.get(0).isConstant();
+            return driver != null && !values.get(0).isConstant() && (before.isEmpty() || hasState(driver.getElement()));
         }
     }
 
@@ -125,7 +135,7 @@ final class LongestPath {
         }
     }
 
-    private void collect(ModelCreator creator) throws PinException {
+    private void collect(ModelCreator creator) throws PinException, NodeException, ElementNotFoundException {
         for (ModelEntry entry : creator) {
             owners.put(entry.getElement(), entry);
             for (ObservableValue in : entry.getIoState().getInputs())
@@ -148,7 +158,84 @@ final class LongestPath {
                 if (o instanceof NodeInterface && !hasState(o) && !(o instanceof PlainSwitch))
                     for (ObservableValue out : ((NodeInterface) o).getOutputs())
                         if (!isSupply(out) && !drives(out, from))
-                            addEdge(new Edge(signals.get(from), signals.get(out), (NodeInterface) o));
+                            addEdges(from, out, (NodeInterface) o);
+        for (ModelEntry entry : creator)
+            passThrough(entry);
+    }
+
+    /** A memory shows the addressed word at once, and the overflow of a counter follows its enable. Both do not wait for the clock. */
+    private void passThrough(ModelEntry entry) throws PinException, ElementNotFoundException, NodeException {
+        boolean counter = entry.getElement() instanceof Counter || entry.getElement() instanceof CounterPreset;
+        if (!hasState(entry.getElement()) || !(counter || entry.getElement() instanceof RAMInterface))
+            return;
+        VisualElement ve = entry.getVisualElement();
+        PinDescriptions pins = library.getElementType(ve.getElementName(), ve.getElementAttributes()).getInputDescription(ve.getElementAttributes());
+        List<ObservableValue> ins = entry.getIoState().getInputs();
+        ObservableValues outs = entry.getIoState().getOutputs();
+        for (int i = 0; i < pins.size(); i++) {
+            ObservableValue in = ins.get(i);
+            // The part listens only to the inputs that can change an output.
+            if (in == null || pins.get(i).isClock() || !in.getObservers().contains(entry.getElement()))
+                continue;
+            for (ObservableValue out : counter ? Collections.singletonList(outs.get(1)) : outs)
+                if (!isSupply(out) && !drives(out, in))
+                    addEdge(new Edge(signals.get(in), signals.get(out), (NodeInterface) entry.getElement()));
+        }
+    }
+
+    /** A bundle carries several signals. A splitter gives back only its own bits, so the others do not reach it. */
+    private void addEdges(ObservableValue from, ObservableValue out, NodeInterface node) throws BitsException {
+        Edge direct = new Edge(signals.get(from), signals.get(out), node);
+        ModelEntry owner = signals.get(out).driver;
+        if (!(node instanceof Node) && isSplitter(owner) && isSplitter(signals.get(from).driver)) {
+            int i = indexOf(owner.getIoState().getInputs(), from);
+            int o = indexOf(owner.getIoState().getOutputs(), out);
+            if (i >= 0 && o >= 0) {
+                Splitter.Port in = ports(owner, Keys.INPUT_SPLIT).getPort(i);
+                Splitter.Port p = ports(owner, Keys.OUTPUT_SPLIT).getPort(o);
+                int low = Math.max(0, p.getPos() - in.getPos());
+                addSources(from, low, Math.min(in.getBits(), p.getPos() + p.getBits() - in.getPos()), direct, new ArrayList<>());
+                return;
+            }
+        }
+        addEdge(direct);
+    }
+
+    private void addSources(ObservableValue bundle, int low, int high, Edge direct, List<ObservableValue> via) throws BitsException {
+        ModelEntry join = signals.get(bundle).driver;
+        int o = isSplitter(join) ? indexOf(join.getIoState().getOutputs(), bundle) : -1;
+        if (o < 0) {
+            Edge e = new Edge(signals.get(bundle), direct.to, direct.node);
+            e.via.addAll(via);
+            addEdge(e);
+            return;
+        }
+        List<ObservableValue> next = new ArrayList<>(via);
+        next.add(bundle);
+        int start = ports(join, Keys.OUTPUT_SPLIT).getPort(o).getPos();
+        int i = 0;
+        for (Splitter.Port in : ports(join, Keys.INPUT_SPLIT)) {
+            int from = Math.max(0, start + low - in.getPos());
+            int to = Math.min(in.getBits(), start + high - in.getPos());
+            if (from < to)
+                addSources(join.getIoState().getInputs().get(i), from, to, direct, next);
+            i++;
+        }
+    }
+
+    private static boolean isSplitter(ModelEntry entry) {
+        return entry != null && entry.getElement() instanceof Splitter;
+    }
+
+    private static Splitter.Ports ports(ModelEntry splitter, Key<String> key) throws BitsException {
+        return new Splitter.Ports(splitter.getVisualElement().getElementAttributes().get(key));
+    }
+
+    private static int indexOf(List<ObservableValue> values, ObservableValue value) {
+        for (int i = 0; i < values.size(); i++)
+            if (values.get(i) == value)
+                return i;
+        return -1;
     }
 
     private static boolean hasState(Object node) {
@@ -234,7 +321,7 @@ final class LongestPath {
         Signal last = null;
         boolean lastIsRead = false;
         for (Signal s : order) {
-            if (s.isStart())
+            if (s.gates < 0 && s.isStart())
                 s.gates = 0;
             if (s.gates < 0)
                 continue;
@@ -376,6 +463,7 @@ final class LongestPath {
             if (start != null)
                 net.addAll(start.values);
             net.addAll(e.from.values);
+            net.addAll(e.via);
             ModelEntry owner = owner(e);
             if (owner != null) {
                 VisualElement part = owner.getContainingVisualElement();

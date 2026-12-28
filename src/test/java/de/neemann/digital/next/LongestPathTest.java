@@ -5,6 +5,9 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.element.Keys;
+import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.integration.Resources;
 import junit.framework.TestCase;
 import org.json.JSONArray;
@@ -57,15 +60,24 @@ public class LongestPathTest extends TestCase {
     }
 
     private JSONObject example(String name) {
-        return path(new File(Resources.getRoot(), "../../main/dig/" + name));
+        // Without "..", because the library compares paths and would find its own folder "lib" twice.
+        return path(new File(Resources.getRoot().getParentFile().getParentFile(), "main/dig/" + name));
     }
 
-    /** Builds a circuit from "part x y [label]" and "x1 y1 x2 y2" and searches its path. */
+    /** Builds a circuit from "part x y [label]" (a splitter has its inputs and outputs in place of the label) and "x1 y1 x2 y2" and searches its path. */
     private JSONObject circuit(String parts, String wires) throws Exception {
         StringBuilder xml = new StringBuilder("<circuit><version>2</version><attributes/><visualElements>");
         for (String part : parts.split(";")) {
             String[] p = part.trim().split(" ");
             String key = p[0].equals("Tunnel") ? "NetName" : "Label";
+            if (p[0].equals("Splitter")) {
+                xml.append("<visualElement><elementName>Splitter</elementName><elementAttributes>")
+                        .append("<entry><string>Input Splitting</string><string>").append(p[3])
+                        .append("</string></entry><entry><string>Output Splitting</string><string>").append(p[4])
+                        .append("</string></entry></elementAttributes><pos x=\"").append(p[1]).append("\" y=\"").append(p[2])
+                        .append("\"/></visualElement>");
+                continue;
+            }
             xml.append("<visualElement><elementName>").append(p[0]).append("</elementName><elementAttributes>");
             if (p.length > 3)
                 xml.append("<entry><string>").append(key).append("</string><string>").append(p[3]).append("</string></entry>");
@@ -128,6 +140,72 @@ public class LongestPathTest extends TestCase {
         assertFalse(path.has("gates"));
         assertEquals(2, path.getJSONArray("elements").length());
         assertTrue(path.getJSONArray("wires").length() > 0);
+    }
+
+    /** Each gate gives one bit of a bus and reads another one. No signal comes back to its start. */
+    public void testCarryThroughABus() throws Exception {
+        JSONObject path = circuit("In 0 0 A; Not 0 0; Splitter 40 0 1,1,1 3; Splitter 80 0 3 1,1,1; "
+                + "Not 100 0; Tunnel 140 0 x; Tunnel 40 20 x; Not 100 20; Tunnel 140 20 y; Tunnel 40 40 y; Out 100 40 Y", "60 0 80 0");
+        assertFalse(path.toString(), path.has("loop"));
+        assertEquals(3, path.getInt("gates"));
+        assertEquals("A", path.getString("start"));
+        assertEquals("Y", path.getString("end"));
+        assertEquals("the bus is on the way", 1, path.getJSONArray("wires").length());
+    }
+
+    /** The same bus, but a gate reads its own bit. */
+    public void testLoopThroughABus() throws Exception {
+        JSONObject path = circuit("In 40 20 A; Splitter 40 0 1,1 2; Splitter 80 0 2 1,1; Not 100 0; Tunnel 140 0 x; Tunnel 40 0 x; Out 100 20 Y", "60 0 80 0");
+        assertTrue(path.toString(), path.getBoolean("loop"));
+    }
+
+    /** Puts parts below each other. Pins with the same net name are connected; "-" stays open. The bits are for each part. */
+    private JSONObject nets(int bits, String... parts) throws Exception {
+        DocumentSession doc = new DocumentSession(1, null);
+        int y = 0;
+        for (String part : parts) {
+            String[] p = part.split(" ");
+            VisualElement ve = doc.createElement(p[0], null).setPos(new Vector(0, y += 400));
+            if (!p[0].startsWith("Counter"))
+                ve.getElementAttributes().set(Keys.BITS, p[1].startsWith("ctl") ? 1 : bits);
+            ve.getElementAttributes().set(Keys.ADDR_BITS, bits);
+            ve.getElementAttributes().set(Keys.LABEL, p[0] + y);
+            doc.getCircuit().add(ve);
+            assertEquals(part, p.length - 1, ve.getPins().size());
+            for (int i = 1; i < p.length; i++)
+                if (!p[i].equals("-")) {
+                    VisualElement tunnel = doc.createElement("Tunnel", null).setPos(ve.getPins().get(i - 1).getPos());
+                    tunnel.getElementAttributes().set(Keys.NETNAME, p[i]);
+                    doc.getCircuit().add(tunnel);
+                }
+        }
+        File f = File.createTempFile("dn-path", ".dig");
+        try {
+            doc.save(f);
+            return path(f);
+        } finally {
+            assertTrue(f.delete());
+        }
+    }
+
+    /** Reading a RAM does not wait for the clock, writing does: address, RAM, inverter, back to the data input. */
+    public void testReadingAMemoryIsPartOfTheWay() throws Exception {
+        JSONObject path = nets(4, "In addr", "Clock ctlC", "In ctlOne", "Not addr a", "RAMDualPort a d ctlOne ctlC ctlOne q", "Not q d", "Out d");
+        assertFalse(path.toString(), path.has("loop"));
+        assertEquals(3, path.getInt("gates"));
+        // A block RAM reads with the clock, so the way stops there.
+        assertEquals(1, nets(4, "In addr", "Clock ctlC", "In ctlOne", "Not addr a", "BlockRAMDualPort a d ctlOne ctlC q", "Not q d", "Out d").getInt("gates"));
+    }
+
+    /** The overflow of a counter follows its enable input at once. */
+    public void testOverflowOfACounterIsPartOfTheWay() throws Exception {
+        assertEquals(3, nets(4, "In ctlEn", "Clock ctlC", "In ctlClr", "Counter ctlEn ctlC ctlClr - ctl1", "Counter ctl1 ctlC ctlClr - ctl2",
+                "Counter ctl2 ctlC ctlClr - ctl3", "Out ctl3").getInt("gates"));
+    }
+
+    /** The simulation needs the same number of steps. */
+    public void testMemoryExample() {
+        assertEquals(6, example("lib/RAMs/RAM32Bit.dig").getInt("gates"));
     }
 
     /** The old number needs flip-flops only. Here registers, memories and a program counter are the ends. */

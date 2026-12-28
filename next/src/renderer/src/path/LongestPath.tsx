@@ -4,8 +4,6 @@ import { t } from '../../../shared/i18n'
 import { core } from '../api'
 import { isTyping, modalOpen } from '../canvas/Canvas'
 import { bodyBox } from '../canvas/geometry'
-import type { Snapshot } from '../protocol'
-import { onlySaved } from '../sameCircuit'
 import { toast, type DocState } from '../store'
 import './path.css'
 
@@ -21,7 +19,7 @@ type Path = {
   wires: number[]
 }
 
-const usePath = create<{ shown: { docId: number; snapshot: Snapshot; path: Path } | null }>(() => ({ shown: null }))
+const usePath = create<{ shown: { docId: number; revision: number; path: Path } | null }>(() => ({ shown: null }))
 const close = (): void => usePath.setState({ shown: null })
 
 export async function showLongestPath(d: DocState): Promise<void> {
@@ -29,16 +27,16 @@ export async function showLongestPath(d: DocState): Promise<void> {
   const path = await core<Path>('analyse.longestPath', { docId: d.id })
   if (!path.loop && !path.gates) toast(t('pathNone'))
   else if (d.sim) toast(path.loop ? t('pathLoopHint') : gatesText(path.gates!))
-  else usePath.setState({ shown: { docId: d.id, snapshot: d.snapshot, path } })
+  else usePath.setState({ shown: { docId: d.id, revision: d.snapshot.revision, path } })
 }
 
 const gatesText = (n: number): string => (n === 1 ? t('pathLenResult1') : t('pathLenResult', n))
 
-/** The path of this document. An edit makes it invalid, and the colors of a simulation hide it. */
+/** The path of this document. An edit here or in a subcircuit makes it invalid, a save does not, and the colors of a simulation hide it. */
 function useShownPath(doc: DocState): Path | null {
   const shown = usePath((s) => s.shown)
   const own = shown?.docId === doc.id ? shown : null
-  const valid = !!own && onlySaved(own.snapshot, doc.snapshot)
+  const valid = !!own && own.revision === doc.snapshot.revision
   // Not only hidden: the save after an edit would bring it back.
   useEffect(() => {
     if (own && !valid) close()
