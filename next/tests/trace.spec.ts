@@ -73,7 +73,8 @@ for (const hertz of [5, 100]) test(`trace a wire while a clock runs at ${hertz} 
       return count
     })
     expect(missing).toBe(0)
-    await expect(win.locator('.selection line')).toHaveCount(0)
+    // No marks of an older moment. The line is only the preview of the focused number field.
+    await expect(win.locator('.selection rect')).toHaveCount(0)
     if (hertz === 100) await win.screenshot({ path: 'test-results/trace-fast.png' })
   } finally {
     await quit(app)
