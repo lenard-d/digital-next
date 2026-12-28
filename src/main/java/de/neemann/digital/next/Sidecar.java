@@ -312,6 +312,7 @@ public final class Sidecar {
         Simulation.register(this, handlers);
         Features.register(this, handlers);
         Tables tables = Tables.register(this, handlers);
+        LongestPath.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         EditTools.register(this, handlers);
     }
