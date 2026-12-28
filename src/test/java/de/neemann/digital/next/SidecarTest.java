@@ -19,6 +19,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Drives the sidecar through its JSON protocol, like the user interface does.
@@ -56,6 +58,67 @@ public class SidecarTest extends TestCase {
         for (int i = 0; i < kv.length; i += 2)
             o.put((String) kv[i], kv[i + 1]);
         return o;
+    }
+
+    public void testComparisonWithOpenedVersionChangesNothing() throws Exception {
+        File file = new File(Files.createTempDirectory("compare").toFile(), "example.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject target = p("docId", doc);
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] original = Files.readAllBytes(file.toPath());
+        doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        target = p("docId", doc);
+        call("doc.insertElement", p("docId", doc, "name", "Out", "x", 100, "y", 0));
+        JSONObject other = call("doc.compare", p("docId", doc, "path", file.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
+        // Auto save writes each change at once. The comparison still starts from the opened version.
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] saved = Files.readAllBytes(file.toPath());
+        JSONObject opened = call("doc.compare", target);
+        assertTrue(other.similar(opened));
+        assertEquals(1, opened.getJSONObject("before").getJSONArray("elements").length());
+        assertEquals(2, opened.getJSONObject("after").getJSONArray("elements").length());
+        assertTrue(opened.getJSONObject("names").has("Label"));
+        assertTrue(Arrays.equals(saved, Files.readAllBytes(file.toPath())));
+        assertEquals(1, call("doc.undo", target).getJSONArray("elements").length());
+    }
+
+    public void testComparisonWithMissingPart() throws Exception {
+        File file = new File(Files.createTempDirectory("compare").toFile(), "other.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
+        Files.writeString(file.toPath(), "<circuit><version>2</version><attributes/><visualElements>"
+                + "<visualElement><elementName>Missing.dig</elementName><elementAttributes><entry><string>Label</string>"
+                + "<string>M</string></entry></elementAttributes><pos x=\"100\" y=\"0\"/></visualElement>"
+                + "</visualElements><wires/></circuit>");
+        JSONObject result = call("doc.compare", p("docId", doc, "path", file.getPath()));
+        assertTrue(result.getBoolean("incomplete"));
+        JSONObject part = result.getJSONObject("before").getJSONArray("elements").getJSONObject(0);
+        assertEquals("M", part.getJSONObject("values").getString("Label"));
+        assertEquals(1, result.getJSONObject("after").getJSONArray("elements").length());
+    }
+
+    public void testReplacementAfterUndoNeedsSave() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-undo").toFile(), "a.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject target = p("docId", doc);
+        JSONObject save = p("docId", doc, "path", file.getPath());
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 100));
+        call("doc.save", save);
+        assertTrue(call("doc.undo", target).getBoolean("modified"));
+        assertFalse(call("doc.redo", target).getBoolean("modified"));
+        call("doc.undo", target);
+        assertTrue(call("doc.insertElement", p("docId", doc, "name", "Or", "x", 100, "y", 100))
+                .getBoolean("modified"));
+        assertFalse(call("doc.save", save.put("ifUnchanged", true)).getBoolean("modified"));
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 200, "y", 100));
+        call("doc.undo", target);
+        call("doc.insertElement", p("docId", doc, "name", "Not", "x", 200, "y", 100));
+        assertFalse(call("doc.undo", target).getBoolean("modified"));
+        call("doc.close", target);
+        JSONObject reopened = call("doc.open", p("path", file.getPath()));
+        assertEquals("Or", reopened.getJSONArray("elements").getJSONObject(0).getString("name"));
     }
 
     /**
@@ -106,6 +169,49 @@ public class SidecarTest extends TestCase {
         assertTrue(Files.readString(file.toPath()).contains("<fsm>"));
     }
 
+    /** A sync client can restore the old modification time, and the size can stay the same. */
+    public void testExternalChangeWithSameSizeAndTimeIsFound() throws Exception {
+        File dir = Files.createTempDirectory("dn-autosave").toFile();
+        File dig = new File(dir, "a.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 100));
+        call("doc.save", p("docId", doc, "path", dig.getPath()));
+
+        // Without own changes the document shows the new content.
+        replaceSilently(dig, "And", "XOr");
+        JSONObject s = call("doc.refresh", p("docId", doc));
+        assertEquals("XOr", s.getJSONArray("elements").getJSONObject(0).getString("name"));
+
+        // With own changes auto save keeps the new content.
+        call("doc.insertElement", p("docId", doc, "name", "Not", "x", 200, "y", 100));
+        String external = replaceSilently(dig, "XOr", "And");
+        assertTrue(call("doc.save", p("docId", doc, "path", dig.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertEquals(external, Files.readString(dig.toPath()));
+
+        File fsmFile = new File(dir, "a.fsm");
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0, "name", "One"));
+        call("fsm.save", p("fsmId", fsm, "path", fsmFile.getPath()));
+        fsm = call("fsm.open", p("path", fsmFile.getPath())).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 100, "y", 0));
+        external = replaceSilently(fsmFile, "One", "Two");
+        assertTrue(call("fsm.save", p("fsmId", fsm, "path", fsmFile.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertEquals(external, Files.readString(fsmFile.toPath()));
+
+        assertEquals("no temporary files stay behind", 2, dir.listFiles().length);
+    }
+
+    /** Changes a file as another program would, but keeps its size and modification time. */
+    private static String replaceSilently(File file, String from, String to) throws Exception {
+        String text = Files.readString(file.toPath());
+        assertTrue(text.contains(from) && from.length() == to.length());
+        long time = file.lastModified();
+        text = text.replace(from, to);
+        Files.writeString(file.toPath(), text);
+        assertTrue(file.setLastModified(time));
+        return text;
+    }
+
     /** Saving a subcircuit does not reset a running simulation in another tab; the tab updates after it stops. */
     public void testSaveKeepsOtherSimulationRunning() throws Exception {
         File dir = Files.createTempDirectory("dn-autosave").toFile();
@@ -119,6 +225,60 @@ public class SidecarTest extends TestCase {
         call("doc.save", p("docId", b, "path", new File(dir, "b.dig").getPath()));
         assertFalse(out.toString(StandardCharsets.UTF_8).contains("\"doc.changed\""));
         assertTrue(call("sim.stop", p("docId", a)).has("elements"));
+    }
+
+    /** Only circuits that use the saved file are rendered again, directly or through a subcircuit. */
+    public void testSaveRendersOnlyCircuitsThatUseTheFile() throws Exception {
+        File dir = Files.createTempDirectory("dn-deps").toFile();
+        int child = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", child, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
+        save(child, dir, "child.dig");
+        int parent = parentOf(dir, "child.dig", "parent.dig");
+        int top = parentOf(dir, "parent.dig", "top.dig");
+        int unrelated = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", unrelated, "name", "And", "x", 0, "y", 0));
+        save(unrelated, dir, "unrelated.dig");
+        int missing = parentOf(dir, "later.dig", "missing.dig");
+
+        call("doc.insertElement", p("docId", child, "name", "In", "x", 0, "y", 100, "attrs", p("Label", "B")));
+        int pins = pinsOf(parent);
+        assertEquals(Set.of(parent, top, missing), save(child, dir, "child.dig"));
+        assertEquals("the parent shows the new input", pins + 1, pinsOf(parent));
+
+        // A new file replaces the missing part.
+        int later = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", later, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "C")));
+        assertEquals(Set.of(missing), save(later, dir, "later.dig"));
+        assertFalse(call("doc.snapshot", p("docId", missing)).getJSONArray("elements").getJSONObject(0).optBoolean("missing"));
+        assertEquals(Set.of(), save(unrelated, dir, "unrelated.dig"));
+
+        // A generic circuit can choose its parts by code.
+        call("doc.setAttrs", p("docId", top, "values", p("isGeneric", true)));
+        assertEquals(Set.of(top), save(unrelated, dir, "unrelated.dig"));
+    }
+
+    private int parentOf(File dir, String child, String name) throws Exception {
+        int doc = call("doc.new", p()).getInt("docId");
+        save(doc, dir, name);
+        call("doc.insertElement", p("docId", doc, "name", child, "x", 0, "y", 0));
+        save(doc, dir, name);
+        return doc;
+    }
+
+    private int pinsOf(int doc) {
+        return call("doc.snapshot", p("docId", doc)).getJSONArray("elements").getJSONObject(0).getJSONArray("pins").length();
+    }
+
+    /** Saves a document and returns the other documents that were rendered again. */
+    private Set<Integer> save(int doc, File dir, String name) {
+        call("doc.save", p("docId", doc, "path", new File(dir, name).getPath()));
+        Set<Integer> changed = new HashSet<>();
+        for (String line : out.toString(StandardCharsets.UTF_8).split("\n")) {
+            JSONObject o = new JSONObject(line);
+            if (o.optString("event").equals("doc.changed"))
+                changed.add(o.getJSONObject("params").getInt("docId"));
+        }
+        return changed;
     }
 
     /** After auto save the opened version is still reachable, and undo brings the changes back. */
@@ -385,6 +545,58 @@ public class SidecarTest extends TestCase {
         f.delete();
     }
 
+    /** JavaScript numbers are only exact up to 2^53, so 64-bit values travel as text. */
+    public void testLargeConstantStaysExact() throws Exception {
+        String odd = "9007199254740993";
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "Const", "x", 0, "y", 0, "attrs", p("Bits", 64)));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", odd)));
+        assertEquals(odd, attr(doc, "Value"));
+
+        File f = File.createTempFile("next", ".dig");
+        call("doc.save", p("docId", doc, "path", f.getPath()));
+        assertTrue(Files.readString(f.toPath()).contains("<long>" + odd + "</long>"));
+        doc = call("doc.open", p("path", f.getPath())).getInt("docId");
+        assertEquals(odd, attr(doc, "Value"));
+        assertTrue(f.delete());
+
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "0xffffffffffffffff")));
+        assertEquals("-1", attr(doc, "Value"));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "9223372036854775808")));
+        assertEquals("-9223372036854775808", attr(doc, "Value"));
+
+        // Values outside 64 bits are refused and change nothing.
+        for (String tooLarge : new String[]{"18446744073709551616", "-9223372036854775809",
+                "0x10000000000000000", "0b1" + "0".repeat(64), "02000000000000000000000"}) {
+            assertTrue(fails("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", tooLarge))));
+            assertEquals("-9223372036854775808", attr(doc, "Value"));
+        }
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Value", "01777777777777777777777")));
+        assertEquals("-1", attr(doc, "Value"));
+
+        // The default value of an input has its own type, because it can also be "Z".
+        doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Bits", 64)));
+        assertTrue(fails("doc.setAttrs", p("docId", doc, "element", 0, "values", p("InDefault", "0x10000000000000000"))));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("InDefault", "0xffffffffffffffff")));
+        assertEquals("-1", attr(doc, "InDefault"));
+    }
+
+    private Object attr(int doc, String key) {
+        JSONArray attrs = call("doc.attrs", p("docId", doc, "element", 0)).getJSONArray("attrs");
+        for (int i = 0; i < attrs.length(); i++)
+            if (attrs.getJSONObject(i).getString("key").equals(key))
+                return attrs.getJSONObject(i).get("value");
+        fail("no attribute " + key);
+        return null;
+    }
+
+    private boolean fails(String method, JSONObject params) {
+        out.reset();
+        sidecar.handle(new JSONObject().put("id", ++id).put("method", method).put("params", params).toString());
+        return new JSONObject(out.toString(StandardCharsets.UTF_8)).has("error");
+    }
+
     public void testCopyPasteUsesDigitalClipboardFormat() {
         int doc = call("doc.new", p()).getInt("docId");
         call("doc.insertElement", p("docId", doc, "name", "Or", "x", 0, "y", 0));
@@ -408,15 +620,151 @@ public class SidecarTest extends TestCase {
             assertTrue(cases.getJSONObject(i).getString("name"), cases.getJSONObject(i).getBoolean("passed"));
     }
 
-    public void testAnalysis() throws Exception {
+    /** The counts are those of the test, not of the limited table with its extra rows for clock edges. */
+    public void testTestCountsIncludeEveryTestedRow() throws Exception {
+        assertCounts(runTests(new File(Resources.getRoot(), "dig/hdl/model2/freqHalf.dig")), 4, 0, false);
+
+        String splitter = Files.readString(new File(Resources.getRoot(), "dig/test/splitter/splitter1.dig").toPath());
+        String block = "repeat(256) (n) ((n&gt;&gt;4)&amp;15) (n&amp;15) (n&amp;63)";
+        assertTrue(splitter.contains(block));
+        String wrong = "repeat(3000) 0 1 1 1";
+        File f = File.createTempFile("next", ".dig");
+        Files.writeString(f.toPath(), splitter.replace(block, (block + "\n").repeat(6)));
+        assertCounts(runTests(f), 1536, 0, true);
+        Files.writeString(f.toPath(), splitter.replace(block, block + "\n" + wrong));
+        assertCounts(runTests(f), 3256, 3000, true);
+        assertTrue(f.delete());
+    }
+
+    private JSONObject runTests(File file) {
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        return call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0);
+    }
+
+    private static void assertCounts(JSONObject test, int total, int failed, boolean truncated) {
+        assertEquals(total, test.getInt("total"));
+        assertEquals(failed, test.getInt("failed"));
+        assertEquals(truncated, test.getBoolean("truncated"));
+        assertEquals(failed == 0, test.getBoolean("passed"));
+    }
+
+    private int gateCircuit(String gate) {
         int doc = call("doc.new", p()).getInt("docId");
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 40, "attrs", p("Label", "B")));
-        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 0));
+        JSONObject snapshot = call("doc.insertElement", p("docId", doc, "name", gate, "x", 100, "y", 0));
+        JSONArray pins = snapshot.getJSONArray("elements").getJSONObject(2).getJSONArray("pins");
         call("doc.insertElement", p("docId", doc, "name", "Out", "x", 200, "y", 20, "attrs", p("Label", "Y")));
         call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,0],[100,0]]")));
         call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,40],[100,40]]")));
-        call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[160,20],[200,20]]")));
+        for (int i = 0; i < pins.length(); i++) {
+            JSONArray pin = pins.getJSONArray(i);
+            if (pin.getInt(2) == 1)
+                call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[" + pin.getInt(0) + ",20],[200,20]]")));
+        }
+        return doc;
+    }
+
+    public void testTraceDecidingInputs() {
+        java.util.Random random = new java.util.Random(31);
+        for (String gate : new String[]{"And", "Or", "XOr", "NAnd", "NOr", "XNOr"}) {
+            int doc = gateCircuit(gate);
+            JSONObject frame = call("sim.start", p("docId", doc));
+            assertTrue(gate + frame.optString("error"), frame.has("wires"));
+            JSONArray wires = frame.getJSONArray("wires");
+            JSONObject query = p("docId", doc);
+            for (int w = 0; w < wires.length(); w++)
+                if (wires.getJSONObject(w).getInt("y1") == 20)
+                    query.put("wire", w);
+            for (int i = 0; i < 12; i++) {
+                int source = random.nextInt(2);
+                int neutral = gate.endsWith("And") ? 1 : 0;
+                int state = random.nextInt(2);
+                call("sim.setValue", p("docId", doc, "element", 1 - source, "value", "" + neutral));
+                JSONObject set = p("docId", doc, "element", source, "value", "" + state);
+                call("sim.setValue", set);
+                JSONObject trace = call("sim.trace", query);
+                assertTrue(trace.toString(), trace.getJSONArray("elements").toList().contains(source));
+                assertTrue(trace.similar(call("sim.trace", query)));
+                call("sim.setValue", set.put("value", "" + (1 - state)));
+                JSONObject changed = call("sim.trace", query);
+                assertFalse(trace.toString(), trace.getJSONArray("steps").getJSONObject(0).getString("state")
+                        .equals(changed.getJSONArray("steps").getJSONObject(0).getString("state")));
+            }
+            call("sim.stop", query);
+        }
+    }
+
+    public void testTraceFollowsOnlyTheSelectedMuxDataInput() {
+        File file = new File(Resources.getRoot(), "dig/hdl/mux.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        for (int i = 0; i < 2; i++) {
+            call("sim.setValue", p("docId", doc, "element", 4, "value", "" + i));
+            JSONObject trace = call("sim.trace", p("docId", doc, "wire", 2));
+            java.util.List<Object> elements = trace.getJSONArray("elements").toList();
+            assertTrue(elements.contains(i));
+            assertTrue(elements.contains(4));
+            assertFalse(elements.contains(1 - i));
+        }
+        call("sim.stop", p("docId", doc));
+    }
+
+    public void testTraceDisabledDriver() {
+        File file = new File(Resources.getRoot(), "dig/test/vhdl/driver1.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONObject trace = call("sim.trace", p("docId", doc, "wire", 0));
+        assertEquals("Z", trace.getJSONArray("steps").getJSONObject(0).getString("state"));
+        assertEquals("traceOff", trace.getJSONArray("steps").getJSONObject(1).getString("reason"));
+        assertEquals(2, trace.getJSONArray("elements").length());
+        call("sim.stop", p("docId", doc));
+    }
+
+    public void testTraceClosedSwitchAndPullUp() {
+        File file = new File(Resources.getRoot(), "dig/test/switch/switchAsInput.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONObject query = p("docId", doc, "wire", 0);
+        JSONObject open = call("sim.trace", query);
+        assertTrue(open.toString(), open.toString().contains("traceResistor"));
+        assertFalse(open.toString().contains("traceBlackBox"));
+        for (int y : new int[]{360, 300})
+            call("sim.mouse", p("docId", doc, "type", "click", "x", 500, "y", y));
+        JSONObject closed = call("sim.trace", query);
+        assertTrue(closed.toString(), closed.toString().contains("Ground"));
+        assertTrue(closed.toString().contains("traceClosed"));
+        assertFalse(closed.toString().contains("traceFeedback"));
+        assertTrue(closed.similar(call("sim.trace", query)));
+    }
+
+    public void testTraceFeedbackHasAName() {
+        File root = Resources.getRoot().getParentFile().getParentFile();
+        File file = new File(root, "main/dig/sequential/RS.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONArray steps = call("sim.trace", p("docId", doc, "wire", 0)).getJSONArray("steps");
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.getJSONObject(i);
+            if ("traceFeedback".equals(step.getString("reason"))) {
+                assertTrue(step.getString("name").contains("NOr"));
+                return;
+            }
+        }
+        fail(steps.toString());
+    }
+
+    public void testTraceSplitterOffset() {
+        File file = new File(Resources.getRoot(), "dig/test/splitter/splitter1.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        call("sim.start", p("docId", doc));
+        JSONObject trace = call("sim.trace", p("docId", doc, "wire", 2, "bit", 3));
+        assertEquals(trace.toString(), 7, trace.getJSONArray("steps").getJSONObject(1).getInt("bit"));
+        call("sim.stop", p("docId", doc));
+    }
+
+    public void testAnalysis() throws Exception {
+        int doc = gateCircuit("And");
         JSONObject a = call("analyse.run", p("docId", doc));
         assertEquals(4, a.getJSONArray("rows").length());
         assertEquals("Y", a.getJSONArray("outputs").getString(0));
@@ -425,6 +773,33 @@ public class SidecarTest extends TestCase {
         JSONObject created = call("analyse.createCircuit", p("docId", doc, "mode", "nand"));
         assertTrue(created.getJSONArray("elements").length() > 0);
         assertTrue(created.getBoolean("modified"));
+    }
+
+    /** The interface compares the revisions to find out if test results are out of date. */
+    public void testTestResultsBelongToOneRevision() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-tests").toFile(), "a.dig");
+        int doc = call("doc.open", p("path", findAnyWithTests().getPath())).getInt("docId");
+        JSONObject s = call("doc.save", p("docId", doc, "path", file.getPath()));
+        int tested = call("test.run", p("docId", doc)).getInt("revision");
+        assertEquals(s.getInt("revision"), tested);
+        assertEquals("a save keeps the results", tested, call("doc.save", p("docId", doc, "path", file.getPath())).getInt("revision"));
+
+        s = call("doc.delete", p("docId", doc, "elements", new JSONArray(), "wires", new JSONArray("[0]")));
+        assertTrue(s.getInt("revision") != tested);
+        s = call("doc.undo", p("docId", doc));
+        assertTrue(s.getInt("revision") != tested);
+        tested = call("test.run", p("docId", doc)).getInt("revision");
+        assertEquals(s.getInt("revision"), tested);
+
+        call("lib.reload", p("docId", doc));
+        assertTrue("the window gets the new revision", out.toString(StandardCharsets.UTF_8).contains("\"doc.changed\""));
+        assertTrue(call("doc.snapshot", p("docId", doc)).getInt("revision") != tested);
+
+        // The folder decides which subcircuits the circuit gets.
+        tested = call("test.run", p("docId", doc)).getInt("revision");
+        File other = new File(Files.createTempDirectory("dn-tests").toFile(), "a.dig");
+        s = call("doc.save", p("docId", doc, "path", other.getPath()));
+        assertTrue("a save in another folder makes the results old", s.getInt("revision") != tested);
     }
 
     public void testClickTogglesInput() {
@@ -570,6 +945,58 @@ public class SidecarTest extends TestCase {
         assertTrue(r.toString(), r.getString("error").contains("x"));
         assertEquals(0, r.getJSONArray("errorWires").length());
         f.delete();
+    }
+
+    /** For example text that was typed directly before, and whose answer comes later. */
+    public void testNoteConflictsOnlyWithOtherNotes() {
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONArray none = new JSONArray();
+        JSONArray one = new JSONArray().put(p("text", "A", "x", 0, "y", 0));
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
+        JSONObject s = call("doc.notes", p("docId", doc, "notes", one, "before", none));
+        assertTrue(one.similar(s.getJSONArray("notes")));
+        assertTrue(call("doc.notes", p("docId", doc, "notes", none, "before", none)).isNull("value"));
+        assertTrue(one.similar(call("doc.snapshot", p("docId", doc)).getJSONArray("notes")));
+    }
+
+    public void testNotesFollowSaveAsUndoRevertAndConflictChecks() throws Exception {
+        File dir = Files.createTempDirectory("dn-notes").toFile();
+        File file = new File(dir, "example.dig");
+        int doc = call("doc.open", p("path", findAnyWithTests().getPath())).getInt("docId");
+        JSONObject saved = call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] original = Files.readAllBytes(file.toPath());
+        JSONObject request = p("docId", doc);
+        JSONObject before = call("test.run", request);
+        JSONArray items = new JSONArray();
+        assertEquals(0, saved.getJSONArray("notes").length());
+        for (int i = 0; i < 32; i++) {
+            JSONArray old = new JSONArray(items.toString());
+            items.put(p("text", "Ä <signal> " + i, "x", -i, "y", i, "arrow", p("x", 5, "y", 7)));
+            saved = call("doc.notes", p("docId", doc, "notes", items, "before", old));
+            assertTrue(saved.getBoolean("modified"));
+            assertTrue(items.similar(saved.getJSONArray("notes")));
+        }
+        assertEquals(31, call("doc.undo", request).getJSONArray("notes").length());
+        assertTrue(items.similar(call("doc.redo", request).getJSONArray("notes")));
+        assertTrue(before.getJSONArray("cases").similar(call("test.run", request).getJSONArray("cases")));
+        File copy = new File(dir, "copy.dig");
+        call("doc.save", p("docId", doc, "path", copy.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
+        assertTrue(items.similar(call("doc.open", p("path", copy.getPath())).getJSONArray("notes")));
+        File zip = new File(dir, "copy.zip");
+        call("export.zip", p("docId", doc, "path", zip.getPath()));
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) {
+            String xml = new String(z.getInputStream(z.getEntry(copy.getName())).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(xml.contains("DigitalNextNotes"));
+        }
+        call("doc.notes", p("docId", doc, "notes", new JSONArray(), "before", items));
+        call("doc.save", p("docId", doc, "path", copy.getPath()));
+        assertTrue(Arrays.equals(original, Files.readAllBytes(copy.toPath())));
+        call("doc.undo", request);
+        assertEquals(0, call("doc.revert", request).getJSONArray("notes").length());
+        Files.writeString(copy.toPath(), "external change");
+        assertTrue(call("doc.save", p("docId", doc, "path", copy.getPath(), "ifUnchanged", true)).getBoolean("conflict"));
+        assertEquals("external change", Files.readString(copy.toPath()));
     }
 
     public void testStateMachine() throws Exception {

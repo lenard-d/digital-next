@@ -120,6 +120,13 @@ public class TestResult implements TestResultListener {
     }
 
     /**
+     * @return the number of failed test rows
+     */
+    public int getFailedCount() {
+        return failedCount;
+    }
+
+    /**
      * @return the value table containing the detailed result
      */
     public ValueTable getValueTable() {

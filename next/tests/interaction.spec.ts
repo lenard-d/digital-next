@@ -95,6 +95,32 @@ test('truth table: type outputs, see the expression, create the circuit', async 
   await quit(app)
 })
 
+test('truth table: keys still work after the row and the output of the cursor are removed', async () => {
+  const { app, win } = await launch()
+  await command(app, 'tableEditor')
+  const cells = win.locator('.analysis tbody td.cell')
+  // Buttons: remove input, add input, remove output, add output.
+  const tools = win.locator('.analysis .table-tools button')
+  await expect(cells).toHaveCount(8)
+
+  await cells.last().click()
+  await tools.nth(0).click()
+  await expect(cells).toHaveCount(4)
+  await win.locator('.analysis .table-scroll').focus()
+  await win.keyboard.press(' ')
+  await expect(cells.last()).toHaveText('1')
+
+  await tools.nth(3).click()
+  await expect(cells).toHaveCount(8)
+  await cells.last().click()
+  await tools.nth(2).click()
+  await expect(cells).toHaveCount(4)
+  await win.locator('.analysis .table-scroll').focus()
+  await win.keyboard.press('0')
+  await expect(cells.last()).toHaveText('0')
+  await quit(app)
+})
+
 test('keys in an open sheet do not reach the circuit behind it', async () => {
   const { app, win } = await launch()
   await command(app, 'new')

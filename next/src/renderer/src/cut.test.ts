@@ -6,8 +6,8 @@ import { useStore } from './store'
 vi.mock('./api', () => ({ core: vi.fn(), dn: { writeClipboard: vi.fn() } }))
 
 const source = {
-  docId: 1, version: 1, file: null, modified: false, locked: false,
-  canUndo: false, canRedo: false, canRevert: false, elements: [], wires: [],
+  docId: 1, version: 1, revision: 1, file: null, modified: false, locked: false,
+  canUndo: false, canRedo: false, canRevert: false, elements: [], wires: [], notes: [],
 }
 
 beforeEach(() => {

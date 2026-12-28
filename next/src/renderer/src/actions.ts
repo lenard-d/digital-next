@@ -4,6 +4,7 @@ import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
+import { openTableSheet, type Table } from './analysis/tableSheet'
 
 function fileName(path: string | null): string {
   if (!path) return t('untitled')
@@ -54,11 +55,7 @@ export async function newDoc(): Promise<void> {
 export async function openPath(path: string): Promise<void> {
   const lower = path.toLowerCase()
   if (lower.endsWith('.fsm')) return openMachine(path)
-  if (lower.endsWith('.tru')) {
-    const table = await core<NonNullable<ReturnType<typeof useStore.getState>['analysisTable']>>('table.open', { path })
-    useStore.setState({ analysisOpen: 'table', analysisTable: table })
-    return
-  }
+  if (lower.endsWith('.tru')) return openTableSheet('table', () => core<Table>('table.open', { path }))
   const existing = useStore.getState().docs.find((d) => d.snapshot.file === path)
   if (existing) {
     useStore.setState({ activeId: existing.id })

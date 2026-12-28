@@ -186,6 +186,7 @@ public final class Sidecar {
 
         handlers.put("doc.new", p -> openDoc(null));
         handlers.put("doc.open", p -> openDoc(new File(p.getString("path"))));
+        handlers.put("doc.compare", p -> CircuitComparison.read(doc(p), p.optString("path", null)));
         handlers.put("doc.close", p -> {
             int id = p.getInt(DOC_ID);
             stopSimulation(id);
@@ -338,6 +339,7 @@ public final class Sidecar {
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         EditTools.register(this, handlers);
+        CircuitNotes.register(this, handlers);
     }
 
     private JSONObject renderItems(List<Movable> items) {
@@ -434,7 +436,7 @@ public final class Sidecar {
     /**
      * Saves a document. With "ifUnchanged" (auto save) a file that another program changed
      * or deleted is not overwritten; the result is then {"conflict": true}.
-     * Other open documents get the new version of the file as a subcircuit.
+     * Other open documents that use the file as a subcircuit are rendered again.
      *
      * @param p the parameters: docId, path (optional), ifUnchanged (optional)
      * @return the snapshot or the conflict
@@ -446,18 +448,17 @@ public final class Sidecar {
         File target = path != null ? new File(path) : d.getFile();
         if (target == null)
             throw new IOException("no file name");
-        if (p.optBoolean("ifUnchanged") && target.equals(d.getFile()) && d.changedOnDisk())
+        if (!p.optBoolean("ifUnchanged") || !target.equals(d.getFile()))
+            d.save(target);
+        else if (!d.saveIfUnchanged())
             return new JSONObject().put("conflict", true);
-        d.save(target);
         for (DocumentSession other : docs.values()) {
             if (other == d)
                 continue;
             if (simulations.containsKey(other.getId()))
                 other.fileSavedLater(target);
-            else {
-                other.fileSaved(target);
+            else if (other.fileSaved(target))
                 protocol.event("doc.changed", snapshot(other));
-            }
         }
         return snapshot(d);
     }
@@ -474,11 +475,14 @@ public final class Sidecar {
         o.put("numbering", d.getNumbering());
         o.put("wireMap", d.getWireNumbers().changesToSend(d.getVersion(), d.getCircuit().getWires().size()));
         o.put("version", d.getVersion());
+        o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());
         o.put("canUndo", d.getUndo().undoAvailable());
         o.put("canRedo", d.getUndo().redoAvailable());
         o.put("canRevert", d.canRevertToOpened());
+        JSONArray notes = CircuitNotes.read(d.getCircuit());
+        o.put("notes", notes == null ? JSONObject.NULL : notes);
         if (d.getUndo().undoAvailable())
             o.put("undoLabel", d.getUndo().getUndoModification().toString());
         if (d.getUndo().redoAvailable())

@@ -26,13 +26,18 @@ export type ElementInfo = {
 
 export type WireInfo = { x1: number; y1: number; x2: number; y2: number; k: string; svg?: string }
 
+export type Note = { x: number; y: number; text: string; arrow?: { x: number; y: number } }
+
 export type Snapshot = {
+  notes: Note[] | null
   docId: number
   /** The version that last removed or reordered parts. An index from an older version can mean another part. */
   numbering: number
   /** Wires that got other numbers since the last snapshot: old number to new numbers. A split wire has several. */
   wireMap?: Record<number, number[]>
   version: number
+  /** Like version, but a save in the same folder does not change it. */
+  revision: number
   file: string | null
   modified: boolean
   canUndo: boolean
@@ -138,7 +143,8 @@ export type TestCaseResult = {
   failed: number
   truncated?: boolean
 }
-export type TestResults = { cases: TestCaseResult[] }
+/** The results belong to the circuit with this revision. */
+export type TestResults = { cases: TestCaseResult[]; revision: number }
 
 export type TruthTableResult = {
   inputs: string[]

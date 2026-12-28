@@ -9,8 +9,10 @@ Digital Next keeps Digital's simulation core and file format and replaces the Sw
 
 - **Edit like a modern editor:** drag parts from a searchable palette, drag wires from pins, branch from any wire, move parts with their wires attached, undo everything.
 - **Properties next to the canvas:** no modal dialogs; every change applies at once.
+- **Compare circuits:** use File to compare the current circuit with the version that you opened or with another .dig file. Select a difference to zoom to the part or wire in both drawings.
 - **Auto save:** a circuit or state machine with a file saves itself one second after the last change. **File > Auto Save** turns it off. **File > Revert to Opened Version** brings back the file as it was when you opened it; undo brings your changes back.
 - **Simulation without extra windows:** values, timing diagram, terminal, keyboard, LED matrix, graphics card, VGA and RAM contents live in panels.
+- **Trace a signal:** click a wire during simulation, or enter its number and press Enter. Select a bus bit to see which outputs and inputs explain the value at that moment. The trace refreshes when the simulation settles. With a fast clock it shows one moment per second and says so. Use the arrow keys in the number field to preview a wire.
 - **Tests and analysis in one place:** test results with expected and found values side by side; truth tables you can edit, minimized expressions, K-maps and a state machine editor.
 - **Native app:** menu bar, shortcuts, tabs, dark mode, file association for `.dig`, bundled Java runtime.
 
@@ -25,6 +27,8 @@ Saving goes through Digital's own serializer, so a file saved in Digital Next op
 - `next/scripts/compat-check.sh` runs Digital v0.31's command line tests on circuits before and after saving them with Digital Next.
 
 Digital Next uses its own settings files (`~/.digitalnext.cfg`, `~/.digitalnext-svg.cfg`), so it does not change the settings of an installed Digital.
+
+Use **Add note** to place text and an optional arrow. Drag either end or enter coordinates. Notes follow normal undo and save commands. Digital Next stores them in one circuit attribute. Digital v0.31 preserves the notes when saving. Only Digital Next displays them. A ZIP export contains them, because it copies the circuit files. They stay out of image exports and simulation.
 
 ## Download
 

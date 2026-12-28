@@ -1,3 +1,4 @@
+import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
 import {
   applySnapshot, edit,
@@ -13,9 +14,12 @@ import { sendTypedText } from './textDraft'
 import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
+import { blockedByNote } from './notes/NoteEditor'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
 import { trackEdit } from './tabEdits'
 import { setAutoSave } from './shell/autoSave'
+import { closeWindow } from './shell/closeWindow'
+import { openTableSheet } from './analysis/tableSheet'
 
 const view = (detail: string): void => {
   window.dispatchEvent(new CustomEvent('dn-view', { detail }))
@@ -28,7 +32,8 @@ let menuCommandsDone = 0
  * UI tests wait for this count, so they do not read the state too early.
  */
 export function runMenuCommand(id: string, arg?: unknown): void {
-  runCommand(id, arg)
+  // The dialog owns an unapplied draft. Menu actions must not switch documents or modes.
+  if (!blockedByNote()) runCommand(id, arg)
   void settled().then(() => menuCommandsDone++)
 }
 export const menuCommandsDoneCount = (): number => menuCommandsDone
@@ -52,10 +57,14 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'save': return void run(save())
     case 'saveAs': return void run(save(d, true))
     case 'autoSave': return run(setAutoSave(!st.autoSave))
+    case 'compareOpened':
+    case 'compareFile':
+      if (d && !d.sim) run(compareCircuit(d, id))
+      return
     case 'revertToOpened': return run(revertToOpened())
     case 'closeTab':
       // ⌘W on an empty window closes the window, as in other Mac apps.
-      if (!d) return void dn.closeOk()
+      if (!d) return run(closeWindow())
       return run(closeDoc())
     case 'exportSvg': return run(exportImage('svg'))
     case 'exportPng': return run(exportImage('png'))
@@ -140,8 +149,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'runTests': return run(runTests())
     case 'values': return st.set({ panelOpen: true, panelTab: 'values' })
     case 'graph': return st.set({ panelOpen: true, panelTab: 'values' })
-    case 'truthTable': return st.set({ analysisOpen: 'circuit' })
-    case 'expression': return st.set({ analysisOpen: 'expression' })
+    case 'truthTable': return d && run(openTableSheet('circuit'))
+    case 'expression': return run(openTableSheet('expression'))
     case 'stats': return st.set({ statsOpen: true })
     case 'labelPins': return void run(edit('edit.labelPins', {}))
     case 'addPrefix':
@@ -194,7 +203,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       if (!d) return
       return run(core<{ value: number }>('analyse.speed', { docId: d.id }).then((r) => toast(t('speedResult', (r.value / 1000).toFixed(1)))))
     case 'fsm': return run(openMachine(null))
-    case 'tableEditor': return st.set({ analysisOpen: 'new' })
+    case 'tableEditor': return run(openTableSheet('new'))
     case 'openClassic':
       if (!d) return
       return run(core('classic.open', { mode: 'main', ...(d.snapshot.file ? { path: d.snapshot.file } : {}) }).then(() => toast(t('classicOpened'))))

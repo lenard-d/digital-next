@@ -1,3 +1,4 @@
+import { useWireTrace, WireTrace } from './WireTrace'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { svgCache, useStore, type DocState, type Selection, EMPTY_SEL } from '../store'
 import { edit, openPath, rememberElement, run, simCall, toggleSim } from '../actions'
@@ -9,6 +10,7 @@ import { cancelFloating, useInsert, type Floating } from './insert'
 import type { ElementInfo, Snapshot, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
 import { t } from '../../../shared/i18n'
+import { CircuitNotes } from '../notes/CircuitNotes'
 import { dn } from '../api'
 
 /**
@@ -79,6 +81,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   const setDoc = useStore((s) => s.setDoc)
 
   const sim = doc.sim
+  const trace = useWireTrace(doc.id, sim?.wk)
   const elements = sim ? sim.elements : doc.snapshot.elements
   const wires = sim ? sim.wires : doc.snapshot.wires
   const ek = sim ? sim.ek : elements.map((e) => e.k)
@@ -352,6 +355,10 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     const p = world(e)
     switch (g.type) {
       case 'sim':
+        if (!g.onElement && !g.moved) {
+          const wire = hitWire(wires, g.world, WIRE_HIT_PX / view.scale)
+          trace.setTarget(wire < 0 ? null : { wire, bit: 0 })
+        }
         if (g.onElement) {
           const base = { x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }
           run(
@@ -505,10 +512,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   useEffect(() => {
     const canvasHasFocus = (): boolean => {
       const a = document.activeElement
+      if (a?.closest('.circuit-notes')) return false
       return !modalOpen() && (!a || a === document.body || !!ref.current?.contains(a))
     }
     const down = (e: KeyboardEvent): void => {
-      if (isTyping(e)) return
+      if (isTyping(e) || (e.target instanceof Element && e.target.closest('.wire-trace'))) return
       if (e.key === ' ' && !e.metaKey && !e.ctrlKey && canvasHasFocus()) {
         e.preventDefault()
         if (!e.repeat) {
@@ -544,6 +552,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     if (!sim) return
     const send = (pressed: boolean) => (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.repeat || modalOpen()) return
+      if (e.target instanceof Element && e.target.closest('.wire-trace')) return
       if (e.key === ' ' || e.key === 'Escape') return
       run(simCall('sim.key', { code: awtKeyCode(e), pressed }))
     }
@@ -616,6 +625,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       onWheel={onWheel}
       onContextMenu={onContextMenu}
     >
+      {!presentation && <CircuitNotes key={doc.id} snapshot={doc.snapshot} view={view} size={size} running={!!sim} />}
       <svg className="canvas-svg" width={size.w} height={size.h}>
         <defs>
           <pattern
@@ -638,6 +648,9 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
             </g>
           )}
           <Layer elements={elements} wires={wires} ek={ek} wk={wk} hidden={hidden} presentation={presentation} />
+          {sim && wires[trace.preview] && <SelectionMarks elements={elements} wires={wires}
+            sel={{ elements: [], wires: [trace.preview] }} hidden={false} />}
+          {sim && trace.marks && <SelectionMarks elements={elements} wires={wires} sel={trace.marks} hidden={false} />}
           {!sim && <SelectionMarks elements={elements} wires={wires} sel={doc.selection} hidden={!!moving} />}
           {moving && (
             <MovePreview elements={elements} wires={wires} sel={doc.selection} dx={moving.dx} dy={moving.dy} ek={ek} wk={wk} />
@@ -654,6 +667,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           {floating && pointer && <FloatingGhost f={floating} origin={floatingOrigin(floating, pointer)} />}
         </g>
       </svg>
+      {sim && wires.length > 0 && <WireTrace trace={trace} wires={wires} />}
       {empty && !sim && <EmptyState />}
       {editValue && (
         <InputPopover

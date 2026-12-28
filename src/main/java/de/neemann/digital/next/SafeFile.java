@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.util.Arrays;
 import java.util.UUID;
 
 /**
@@ -53,11 +54,30 @@ public final class SafeFile {
      *
      * @param target  the file to write
      * @param content the content
+     * @return the written bytes
      * @throws IOException IOException
      */
-    public static void write(File target, Content content) throws IOException {
+    public static byte[] write(File target, Content content) throws IOException {
+        return write(target, content, null);
+    }
+
+    /**
+     * Like {@link #write(File, Content)}, but only if the file still has the expected content.
+     * The last comparison is directly before each attempt to replace the file. A write by another program
+     * in between is still possible, but only within that moment.
+     *
+     * @param target   the file to write
+     * @param content  the content
+     * @param expected the content that may be replaced, null to replace any content
+     * @return the written bytes, or null if another program changed or deleted the file
+     * @throws IOException IOException
+     */
+    public static byte[] write(File target, Content content, byte[] expected) throws IOException {
+        if (expected != null && !hasContent(target, expected))
+            return null;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         content.writeTo(bytes);
+        byte[] written = bytes.toByteArray();
 
         Path path = target.toPath().toAbsolutePath();
         if (Files.isSymbolicLink(path))
@@ -67,13 +87,13 @@ public final class SafeFile {
         Path tmp = path.resolveSibling("." + path.getFileName() + "." + UUID.randomUUID() + ".tmp");
         try {
             try (FileChannel ch = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-                ByteBuffer buf = ByteBuffer.wrap(bytes.toByteArray());
+                ByteBuffer buf = ByteBuffer.wrap(written);
                 while (buf.hasRemaining())
                     ch.write(buf);
                 ch.force(true);
             }
             copyPermissions(path, tmp);
-            replace(tmp, path);
+            return replace(tmp, path, expected) ? written : null;
         } finally {
             try {
                 Files.deleteIfExists(tmp);
@@ -83,15 +103,39 @@ public final class SafeFile {
         }
     }
 
-    private static void replace(Path tmp, Path path) throws IOException {
+    /**
+     * Compares the bytes, because a file can change and keep its size and modification time.
+     *
+     * @param file     the file
+     * @param expected the expected content
+     * @return true if the file exists and has this content
+     * @throws IOException IOException
+     */
+    static boolean hasContent(File file, byte[] expected) throws IOException {
+        return file.exists() && Arrays.equals(Files.readAllBytes(file.toPath()), expected);
+    }
+
+    /**
+     * Replaces the file. Another program can hold the file and change it before the next
+     * attempt, so each attempt compares the content again.
+     *
+     * @param tmp      the file with the new content
+     * @param path     the file to replace
+     * @param expected the content that may be replaced, null to replace any content
+     * @return false if the file does not have the expected content
+     * @throws IOException IOException
+     */
+    static boolean replace(Path tmp, Path path, byte[] expected) throws IOException {
         for (int attempt = 1; ; attempt++) {
             try {
+                if (expected != null && !hasContent(path.toFile(), expected))
+                    return false;
                 try {
                     Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } catch (AtomicMoveNotSupportedException e) {
                     Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
                 }
-                return;
+                return true;
             } catch (FileSystemException e) {
                 if (attempt >= MOVE_ATTEMPTS)
                     throw e;
