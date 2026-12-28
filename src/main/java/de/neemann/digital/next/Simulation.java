@@ -93,6 +93,7 @@ public final class Simulation implements StatusInterface {
     private final HashSet<Object> highlighted = new HashSet<>();
     private ModelCreator modelCreator;
     private Model model;
+    private WireTrace trace;
     private SyncAccess sync;
     private Circuit circuit;
     private volatile boolean dirty = true;
@@ -160,6 +161,7 @@ public final class Simulation implements StatusInterface {
         handlers.put("sim.fixtureDone", p -> new JSONObject().put("text", sim(sidecar, p).fixtureText()));
         handlers.put("sim.gifStart", p -> sim(sidecar, p).gifStart(new File(p.getString("path")), p.optInt("delay", GIF_DELAY_MS)));
         handlers.put("sim.gifStop", p -> sim(sidecar, p).gifStop());
+        handlers.put("sim.trace", p -> sim(sidecar, p).trace(p.getInt("wire"), p.optInt("bit", 0)));
         handlers.put("sim.mouse", p -> sim(sidecar, p).mouse(p));
         handlers.put("sim.memory", p -> {
             JSONObject m = sim(sidecar, p).memory(p.getInt("element"));
@@ -184,6 +186,16 @@ public final class Simulation implements StatusInterface {
         this.sidecar = sidecar;
         this.doc = doc;
         this.micro = micro;
+    }
+
+    private JSONObject trace(int wire, int bit) {
+        JSONObject[] result = new JSONObject[1];
+        sync.read(() -> {
+            if (trace == null)
+                trace = new WireTrace(circuit, modelCreator);
+            result[0] = trace.inspect(wire, bit, micro && !model.nodesToUpdate().isEmpty());
+        });
+        return result[0];
     }
 
     private void start() throws Exception {
