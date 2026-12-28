@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { Fsm, TruthTableResult, Display, FolderTestFile, ElementInfo, IoDevice, LibNode, SimFrame, Snapshot, TestResults, WireInfo } from './protocol'
-import type { View } from './canvas/geometry'
-import { appendValues, resetValues } from './panels/values'
+import { circuitBox, type View } from './canvas/geometry'
+import { appendValues, clearValues, resetValues } from './panels/values'
 import type { MachineView } from './fsm/fit'
 
 /** Cache of SVG fragments by content key. Shared by all documents. */
@@ -147,7 +147,10 @@ export const useStore = create<Store>((set) => ({
       activeId: snapshot.docId,
     }))
   },
-  removeDoc: (id) => set((s) => ({ docs: s.docs.filter((d) => d.id !== id), ...withoutTab(s, id) })),
+  removeDoc: (id) => {
+    clearValues(id)
+    set((s) => ({ docs: s.docs.filter((d) => d.id !== id), ...withoutTab(s, id) }))
+  },
   addMachine: (m) => set((s) => ({ machines: [...s.machines, m], tabOrder: [...s.tabOrder, m.id], activeId: m.id })),
   setMachine: (id, f) => set((s) => ({ machines: s.machines.map((m) => (m.id === id ? { ...m, ...f(m) } : m)) })),
   removeMachine: (id) => set((s) => ({ machines: s.machines.filter((m) => m.id !== id), ...withoutTab(s, id) })),
@@ -188,8 +191,8 @@ export function applyFrame(f: SimFrame): void {
   if (f.elements) cacheItems(f.elements)
   if (f.wires) cacheItems(f.wires)
   if (f.svgs) for (const [k, v] of Object.entries(f.svgs)) svgCache.set(k, v)
-  if (f.signals) resetValues(f.docId, f.signals.names, f.signals.bits)
-  if (f.rows) appendValues(f.docId, f.rows)
+  if (f.signals) resetValues(f.docId, f.signals, doc.snapshot.version, circuitBox(f.elements ?? [], f.wires ?? []))
+  if (f.rows) appendValues(f.docId, f.rows, f.drawings)
   const prev = doc.sim
   const elements = f.elements ?? prev?.elements ?? doc.snapshot.elements
   const wires = f.wires ?? prev?.wires ?? doc.snapshot.wires
