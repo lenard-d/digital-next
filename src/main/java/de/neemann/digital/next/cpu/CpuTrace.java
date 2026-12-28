@@ -27,7 +27,8 @@ public final class CpuTrace {
     private static final String HEADER = "RV32I trace 1";
     private static final int HEX = 16;
     private static final long WORD_MASK = 0xffffffffL;
-    /** RV Next writes at most 10000 steps. */
+    /** RV Next writes at most 10000 steps. A much longer trace blocks the core. */
+    private static final int MAX_STEPS = 100000;
     private static final int MAX_LINES = 4000000;
 
     private final TreeMap<Long, Long> words = new TreeMap<>();
@@ -53,7 +54,7 @@ public final class CpuTrace {
                         String[] p = line.split(" ");
                         words.put(hex(p[1]), hex(p[2]));
                     } else if (line.startsWith("step "))
-                        steps.add(new Step(line));
+                        addStep(line);
                     else if (line.startsWith("end "))
                         end = line.substring("end ".length());
                 } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
@@ -65,6 +66,12 @@ public final class CpuTrace {
             if (steps.isEmpty())
                 throw new CpuProblem("emptyTrace");
         }
+    }
+
+    private void addStep(String line) throws CpuProblem {
+        if (steps.size() == MAX_STEPS)
+            throw new CpuProblem("traceTooLong", MAX_STEPS);
+        steps.add(new Step(line));
     }
 
     private static long hex(String text) {
@@ -107,7 +114,7 @@ public final class CpuTrace {
     /**
      * @return true if the last instruction jumps to itself, so that a CPU waits there
      */
-    boolean endsInLoop() {
+    public boolean endsInLoop() {
         return end.equals("loop");
     }
 

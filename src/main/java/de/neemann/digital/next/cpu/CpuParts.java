@@ -30,6 +30,7 @@ import de.neemann.digital.gui.components.graphics.GraphicCard;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -37,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.ToIntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,6 +58,10 @@ public final class CpuParts {
     private static final int MIN_LABELLED = 8;
     /** Half clock cycles to watch which register counts the instructions. A multi cycle CPU needs some for each. */
     private static final int WATCH_HALF_CYCLES = 80;
+    /** Half clock cycles to see if the program counter counts words. Some CPUs need many for one instruction. */
+    private static final int WATCH_PC_HALF_CYCLES = 1000;
+    /** Half clock cycles to wait for a register with the label PC after another one counts. */
+    private static final int PC_LABEL_LATER = 12;
     private static final long NOP = 0x13;
 
     private static final Pattern REGISTER_LABEL = Pattern.compile("(?:x|r|reg|register)?[ _-]?(\\d{1,2})", Pattern.CASE_INSENSITIVE);
@@ -62,6 +69,8 @@ public final class CpuParts {
             "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",
             "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6");
     private static final Pattern PC_NAME = Pattern.compile("(^|[^a-z])pc([^a-z]|$)|program.?counter|befehlsz", Pattern.CASE_INSENSITIVE);
+    /** Only this. A copy in a pipeline has a longer label, for example PC_ID. */
+    private static final Pattern PC_LABEL = Pattern.compile("pc|program.?counter|befehlsz(ä|ae)hler", Pattern.CASE_INSENSITIVE);
     private static final Pattern PROGRAM_NAME = Pattern.compile("ins|prog|befehl|code|text|rom", Pattern.CASE_INSENSITIVE);
     private static final Pattern DATA_NAME = Pattern.compile("dat|ram|dmem", Pattern.CASE_INSENSITIVE);
     private static final Pattern REGISTERS_NAME = Pattern.compile("reg", Pattern.CASE_INSENSITIVE);
@@ -136,6 +145,11 @@ public final class CpuParts {
         /** Of a register: the value it holds. */
         private ObservableValue output() {
             return entries.get(0).getIoState().getOutput(0);
+        }
+
+        /** A smaller number is a better name for a program counter. */
+        private int pcRank() {
+            return PC_LABEL.matcher(name).matches() || PC_LABEL.matcher(place).matches() ? 0 : matches(PC_NAME) ? 1 : 2;
         }
 
         private boolean matches(Pattern pattern) {
@@ -344,13 +358,25 @@ public final class CpuParts {
                 Part program = chosen.get(Role.PROGRAM);
                 parts.remove(chosen.get(Role.REGISTERS));
                 boolean shared = parts.remove(program);
+                parts.removeIf(this::isCopyOfRegisters);
                 Part memory = best(parts, p -> p.matches(DATA_NAME) ? 0 : 1);
                 return memory == null && shared ? program : memory;
         }
     }
 
+    /** Registers in a RAM with one read port need two RAMs. The second one is no data memory, unless its label says so. */
+    private boolean isCopyOfRegisters(Part p) {
+        Part registers = chosen.get(Role.REGISTERS);
+        if (registers == null || !candidates.get(Role.REGISTERS).containsKey(p.id))
+            return false;
+        VisualElement copy = p.entries.get(0).getVisualElement();
+        return p.place.equals(registers.place)
+                && copy.getElementName().equals(registers.entries.get(0).getVisualElement().getElementName())
+                && (copy.getElementAttributes().getLabel().trim().isEmpty() || !p.matches(DATA_NAME));
+    }
+
     /** A rank of 9 or more means: this is not it. The first part with the best rank wins. */
-    private static Part best(List<Part> parts, java.util.function.ToIntFunction<Part> rank) {
+    private static Part best(List<Part> parts, ToIntFunction<Part> rank) {
         return parts.stream().filter(p -> rank.applyAsInt(p) < 9).min(Comparator.comparingInt(rank)).orElse(null);
     }
 
@@ -359,6 +385,28 @@ public final class CpuParts {
      * counter often has no label, and in a pipeline copies of it follow later.
      */
     private Part findCounting() {
+        Part found = withoutProgram(CpuParts::counting);
+        return found == null ? null : candidates.get(Role.PC).get(found.id);
+    }
+
+    /**
+     * @return true if the program counter counts words, not bytes. The comparison must know it before it starts: a
+     * jump to address 16 and the word 4 look the same.
+     */
+    boolean countsWords() {
+        Part pc = chosen.get(Role.PC);
+        return pc != null && Boolean.TRUE.equals(withoutProgram(probe -> {
+            Map<Part, ArrayList<Long>> seen = Collections.singletonMap(probe.candidates.get(Role.PC).get(pc.id), new ArrayList<>());
+            for (int i = 0; i < WATCH_PC_HALF_CYCLES && probe.model.isRunning() && seen.values().iterator().next().size() < WORD_BYTES; i++) {
+                watch(seen);
+                probe.halfCycle();
+            }
+            return counting(seen, 1) != null;
+        }));
+    }
+
+    /** Runs the circuit with empty instructions in a model of its own. Null if that is not possible. */
+    private <T> T withoutProgram(Function<CpuParts, T> watcher) {
         if (chosen.get(Role.CLOCK) == null || chosen.get(Role.PROGRAM) == null)
             return null;
         CpuParts probe = null;
@@ -366,8 +414,12 @@ public final class CpuParts {
             probe = create(circuit, library);
             for (Role r : new Role[]{Role.CLOCK, Role.PROGRAM})
                 probe.chosen.put(r, probe.candidates.get(r).get(chosen.get(r).id));
-            Part found = probe.counting();
-            return found == null ? null : candidates.get(Role.PC).get(found.id);
+            DataField nops = new DataField(REGISTERS);
+            for (int i = 0; i < REGISTERS; i++)
+                nops.setData(i, NOP);
+            probe.chosen.get(Role.PROGRAM).element(ProgramMemory.class).setProgramMemory(nops);
+            probe.model.init();
+            return watcher.apply(probe);
         } catch (Exception e) {
             return null; // the comparison itself reports the error
         } finally {
@@ -376,28 +428,38 @@ public final class CpuParts {
         }
     }
 
+    private static void watch(Map<Part, ArrayList<Long>> seen) {
+        for (Map.Entry<Part, ArrayList<Long>> e : seen.entrySet()) {
+            long v = e.getKey().output().getValue();
+            ArrayList<Long> values = e.getValue();
+            if (values.isEmpty() || values.get(values.size() - 1) != v)
+                values.add(v);
+        }
+    }
+
     private Part counting() {
-        DataField nops = new DataField(REGISTERS);
-        for (int i = 0; i < REGISTERS; i++)
-            nops.setData(i, NOP);
-        chosen.get(Role.PROGRAM).element(ProgramMemory.class).setProgramMemory(nops);
         LinkedHashMap<Part, ArrayList<Long>> seen = new LinkedHashMap<>();
         for (Part p : getCandidates(Role.PC))
             seen.put(p, new ArrayList<>());
-        model.init();
+        Part first = null;
+        int since = 0;
         for (int i = 0; i < WATCH_HALF_CYCLES && model.isRunning(); i++) {
-            for (Map.Entry<Part, ArrayList<Long>> e : seen.entrySet()) {
-                long v = e.getKey().output().getValue();
-                ArrayList<Long> values = e.getValue();
-                if (values.isEmpty() || values.get(values.size() - 1) != v)
-                    values.add(v);
-            }
+            watch(seen);
             // The one that is there first is the program counter, copies in a pipeline follow.
             Part bytes = counting(seen, WORD_BYTES);
-            if (bytes != null)
+            if (bytes != null && first == null) {
+                first = bytes;
+                since = i;
+            }
+            // A register with the label PC wins, also if a copy or the next address counts a little earlier.
+            if (bytes != null && bytes.pcRank() == 0)
                 return bytes;
+            if (first != null && i > since + PC_LABEL_LATER)
+                return first;
             halfCycle();
         }
+        if (first != null)
+            return first;
         // A program counter that counts words looks like a counter of clock cycles.
         return counting(seen, 1);
     }
@@ -408,7 +470,7 @@ public final class CpuParts {
         for (Map.Entry<Part, ArrayList<Long>> e : seen.entrySet())
             if (e.getValue().size() >= start.size() && e.getValue().subList(0, start.size()).equals(start))
                 found.add(e.getKey());
-        return best(found, p -> p.matches(PC_NAME) ? 0 : 1);
+        return best(found, Part::pcRank);
     }
 
     /**

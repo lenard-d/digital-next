@@ -86,6 +86,7 @@ public final class CpuComparison {
         private long zeroValue;
         private int halfCycles;
         private boolean pipeline;
+        private boolean pcAhead;
         private boolean memoryCompared;
 
         private Result(Kind kind, int step) {
@@ -171,6 +172,14 @@ public final class CpuComparison {
         }
 
         /**
+         * @return true if the program counter shows a later instruction than the one that runs. Then a wrong jump
+         * without any effect on registers and memory can stay unseen. Always true for a pipeline.
+         */
+        public boolean isPcAhead() {
+            return pcAhead;
+        }
+
+        /**
          * @return false if there is no memory to compare
          */
         public boolean isMemoryCompared() {
@@ -197,14 +206,21 @@ public final class CpuComparison {
     /** The program counter already shows the address after this instruction, but the instruction jumps. */
     private boolean pcBetween;
     private int pcBetweenSince;
+    /** Half clock cycles of the shortest instruction until now. */
+    private int shortest = Integer.MAX_VALUE;
     /** The program counter shows the next instruction while one still runs. Learned from the changes that are correct. */
     private boolean pcEarly;
+    /** At least once. A store and a register can change in different stages, so the last change alone does not tell it. */
+    private boolean pcWasEarly;
     private long lastPc;
     private int pcScale = 1;
     private final int[] arrival;
 
     private boolean pipeline;
     private int waitForPipeline;
+    private boolean waited;
+    /** A register changed by an instruction that does not jump. Behind a jump and before a store, a pipeline looks shorter than it is. */
+    private boolean leadKnown;
     private int zeroStep = -1;
 
     private int now;
@@ -235,6 +251,7 @@ public final class CpuComparison {
      * @throws Exception if the circuit has an error, or a {@link CpuProblem}
      */
     public Result run() throws Exception {
+        pcScale = parts.countsWords() ? CpuParts.WORD_BYTES : 1;
         parts.load(trace);
         TreeSet<Integer> missing = new TreeSet<>();
         for (CpuTrace.Step s : steps)
@@ -259,8 +276,8 @@ public final class CpuComparison {
         for (int i = 0; i < registers.length; i++)
             registers[i] = parts.getRegister(i);
         lastPc = parts.getPc();
-        if (lastPc != (steps.get(0).getAddress() & pcMask()))
-            throw new CpuProblem("wrongStart", hex(steps.get(0).getAddress()), hex(lastPc));
+        if (lastPc * pcScale != (steps.get(0).getAddress() & pcMask()))
+            throw new CpuProblem("wrongStart", hex(steps.get(0).getAddress()), hex(lastPc * pcScale));
 
         long timeout = System.currentTimeMillis() + TIME_LIMIT_MS;
         while (true) {
@@ -272,7 +289,7 @@ public final class CpuComparison {
             comparePc();
             findMissing();
 
-            if (firstDifference >= 0 && waitForPipeline == 0 && now > firstDifference + LOOK_BACK)
+            if (firstDifference >= 0 && waitForPipeline == 0 && now > firstDifference + (seesOnlyPc() ? STUCK : LOOK_BACK))
                 return finish(earliest());
             if (firstDifference < 0 && isComplete() && (!trace.endsInLoop() || now > lastProgress + LOOK_AFTER))
                 return finish(new Result(Kind.EQUAL, steps.size() - 1));
@@ -346,7 +363,8 @@ public final class CpuComparison {
                 if (c != null && c.place == r && c.value == value) {
                     nextRegister++;
                     learn(c);
-                } else
+                    leadKnown |= nextAddress(c.step) == behind(c.step);
+                } else if (c != null || !isPastEnd())
                     registerResult = difference(Kind.REGISTER, c, r, value);
             }
         }
@@ -368,24 +386,36 @@ public final class CpuComparison {
             if (c != null && c.place == index && c.value == value) {
                 nextMemory = n + 1;
                 learn(c);
-            } else
+            } else if (c != null || !isPastEnd())
                 memoryResult = difference(Kind.MEMORY, c, index, value);
         }
         touched.clear();
     }
 
+    /** The trace stops in the middle of the program. The CPU can already run the instructions after it. */
+    private boolean isPastEnd() {
+        return !trace.endsInLoop() && (pipeline || !leadKnown || pcWasEarly && pcStep == steps.size() - 1);
+    }
+
+    /** As long as the lead is not known, a jump in a pipeline looks like a wrong program counter. */
+    private boolean seesOnlyPc() {
+        return !leadKnown && registerResult == null && memoryResult == null;
+    }
+
     /** A correct change shows how the program counter of this CPU relates to the instruction that runs. */
     private void learn(Change c) {
         progress();
-        if (waitForPipeline > 0 || pcResult != null && nextRegister + nextMemory == 1) {
-            // The first change is correct, but the program counter was somewhere else already.
+        if (waitForPipeline > 0 || !leadKnown && (pcResult != null || pcBetween && pcStep > c.step)) {
+            // The change is correct, but the program counter was somewhere else already, or two instructions further.
             waitForPipeline = 0;
             pipeline = true;
             pcResult = null;
-            firstDifference = -1;
+            if (registerResult == null && memoryResult == null)
+                firstDifference = -1;
         }
         if (!pipeline && pcResult == null)
             pcEarly = pcBetween || pcStep == c.step + 1;
+        pcWasEarly |= pcEarly;
     }
 
     private Result difference(Kind kind, Change wanted, int place, long value) {
@@ -396,7 +426,7 @@ public final class CpuComparison {
             pcResult = didNotJump(step);
             return null;
         }
-        if (!pcKnown && kind == Kind.REGISTER && wanted != null && wanted.place != place) {
+        if (!pcKnown && (pipeline || nextRegister + nextMemory == 0) && kind == Kind.REGISTER && wanted != null && wanted.place != place) {
             // The program counter does not help. Look at the instructions in between.
             int from = nextRegister == 0 ? 0 : registerChanges.get(nextRegister - 1).step + 1;
             for (int i = from; i < wanted.step; i++)
@@ -494,14 +524,16 @@ public final class CpuComparison {
         long raw = parts.getPc();
         if (raw == lastPc || pipeline || pcResult != null)
             return;
-        if (now <= STUCK && pcStep == 0 && !pcBetween && raw == 1 && nextAddress(0) == CpuParts.WORD_BYTES)
-            pcScale = CpuParts.WORD_BYTES; // this one counts words
         lastPc = raw;
         if (pcStep == steps.size() - 1)
             return;
         long pc = raw * pcScale;
         long behind = behind(pcStep);
-        if (pc == (nextAddress(pcStep) & pcMask())) {
+        if (pcBetween && !pcWasEarly && leadKnown && now - pcBetweenSince >= shortest) {
+            pcResult = didNotJump(pcStep);
+        } else if (pc == (nextAddress(pcStep) & pcMask())) {
+            if (!pcBetween && pcStep > 0)
+                shortest = Math.min(shortest, now - arrival[pcStep]);
             pcStep++;
             pcBetween = false;
             arrival[pcStep] = now;
@@ -534,17 +566,22 @@ public final class CpuComparison {
     private void findMissing() {
         if (waitForPipeline > 0) {
             waitForPipeline--;
-            if (waitForPipeline == 0 && registerResult == null)
-                registerResult = missing(Kind.REGISTER, registerChanges.get(0));
-            return;
+            if (waitForPipeline > 0)
+                return;
+            waited = true;
         }
+        boolean mayBePipeline = !pipeline && !waited && !leadKnown;
         if (registerResult == null && nextRegister < registerChanges.size() && isOverdue(registerChanges.get(nextRegister))) {
-            if (nextRegister == 0 && nextMemory == 0)
+            if (mayBePipeline)
                 waitForPipeline = LOOK_BACK;
             else
                 registerResult = missing(Kind.REGISTER, registerChanges.get(nextRegister));
         }
         while (memoryResult == null && nextMemory < memoryChanges.size() && isOverdue(memoryChanges.get(nextMemory))) {
+            if (mayBePipeline) {
+                waitForPipeline = LOOK_BACK;
+                return;
+            }
             if (!memoryChanges.get(nextMemory).optional)
                 memoryResult = missing(Kind.MEMORY, memoryChanges.get(nextMemory));
             nextMemory++;
@@ -598,6 +635,11 @@ public final class CpuComparison {
                 memoryResult = missing(Kind.MEMORY, c);
         }
         Result first = null;
+        // A change that never came can be the reason for a jump to a wrong place.
+        if (pcResult != null && registerResult == null && nextRegister < registerChanges.size() && registerChanges.get(nextRegister).step < pcResult.step)
+            registerResult = missing(Kind.REGISTER, registerChanges.get(nextRegister));
+        if (pcResult != null && memoryResult == null && nextMemory < memoryChanges.size() && !memoryChanges.get(nextMemory).optional && memoryChanges.get(nextMemory).step < pcResult.step)
+            memoryResult = missing(Kind.MEMORY, memoryChanges.get(nextMemory));
         for (Result r : new Result[]{registerResult, memoryResult, pcResult})
             if (r != null && (first == null || r.step < first.step))
                 first = r;
@@ -611,6 +653,7 @@ public final class CpuComparison {
                 r.otherPlace *= CpuParts.WORD_BYTES;
         }
         r.pipeline = pipeline;
+        r.pcAhead = pipeline || pcWasEarly;
         r.memoryCompared = memory != null;
         return r;
     }

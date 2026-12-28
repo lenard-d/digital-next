@@ -123,7 +123,8 @@ final class CpuCheck {
         try {
             CpuTrace trace = trace(p);
             parts.choose(ids(stored(doc.getCircuit())));
-            JSONObject o = describe(new CpuComparison(parts, trace).run(), trace.getSteps());
+            JSONObject o = describe(new CpuComparison(parts, trace).run(), trace.getSteps())
+                    .put("wholeProgram", trace.endsInLoop());
             JSONObject used = new JSONObject();
             for (CpuParts.Role r : CpuParts.Role.values())
                 used.put(name(r), chosen(parts, r));
@@ -140,6 +141,7 @@ final class CpuCheck {
                 .put("kind", name(r.getKind()))
                 .put("steps", steps.size())
                 .put("pipeline", r.isPipeline())
+                .put("pcAhead", r.isPcAhead())
                 .put("memoryCompared", r.isMemoryCompared());
         if (r.getKind() == CpuComparison.Kind.EQUAL)
             return o;

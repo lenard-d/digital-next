@@ -67,7 +67,7 @@ public class CpuComparisonTest extends TestCase {
     public void testCorrectCpuGivesNoAlarm() throws Exception {
         for (Kind kind : Kind.values()) {
             EnumSet<Option> options = EnumSet.allOf(Option.class);
-            if (kind != Kind.PIPELINE)
+            if (!kind.isPipeline())
                 options.remove(Option.REGISTERS_AT_FALLING_EDGE); // this CPU would skip the first instruction
             for (String program : PROGRAMS) {
                 check(kind, program);
@@ -82,8 +82,39 @@ public class CpuComparisonTest extends TestCase {
         CpuComparison.Result r = compare(RiscvCpu.create(kind, null, options), trace);
         String name = kind + " " + java.util.Arrays.toString(options) + " " + program;
         assertEquals(name, "equal", describe(r, trace));
-        assertEquals(name, kind == Kind.PIPELINE, r.isPipeline());
+        if (options.length == 0)
+            assertEquals(name, kind.isPipeline() || kind == Kind.MULTI_EARLY, r.isPcAhead());
+        if (kind == Kind.PIPELINE)
+            assertTrue(name, r.isPipeline());
         assertTrue(name, r.isMemoryCompared());
+    }
+
+    /**
+     * The start of a program decides if a CPU counts as a pipeline. These programs start with a jump, a store or with
+     * instructions that change nothing. The last one has no end.
+     */
+    public void testCorrectCpuWithOtherPrograms() throws Exception {
+        for (String program : new String[]{"startWithCall", "startWithClear", "startWithStore", "startWithLink", "jumpTo16", "jumpFrom16", "endless"})
+            for (Kind kind : Kind.values())
+                for (Option[] options : new Option[][]{{}, {Option.WORD_PC}, {Option.REGISTERS_IN_TWO_RAMS}}) {
+                    CpuTrace trace = trace(program);
+                    CpuComparison.Result r = compare(RiscvCpu.create(kind, null, options), trace);
+                    assertEquals(kind + " " + java.util.Arrays.toString(options) + " " + program, "equal", describe(r, trace));
+                }
+    }
+
+    /** The skipped instructions have no effect, so only the program counter shows the mistake. */
+    public void testBranchWithoutEffect() throws Exception {
+        for (Kind k : new Kind[]{Kind.SINGLE, Kind.MULTI_LATE}) {
+            check("4 beq x1, x2, 0x14: pc 14 10", k, Fault.BRANCH_NEVER, "uselessBranch");
+            check("6 bge x1, x2, 0x24: pc 24 18", k, Fault.BGE_IS_GREATER, "branchToOther");
+        }
+        CpuTrace trace = trace("uselessBranch");
+        for (Kind k : new Kind[]{Kind.MULTI_EARLY, Kind.PIPELINE, Kind.SHORT_PIPELINE}) {
+            CpuComparison.Result r = compare(RiscvCpu.create(k, Fault.BRANCH_NEVER), trace);
+            assertEquals("equal", describe(r, trace));
+            assertTrue("the panel must say that a jump can stay unseen", r.isPcAhead());
+        }
     }
 
     /** These mistakes give the same answer in each kind of CPU. */
@@ -158,8 +189,10 @@ public class CpuComparisonTest extends TestCase {
     }
 
     public void testDamagedTrace() throws Exception {
+        String step = "step 00000000 00000013 | nop\n";
         for (String[] t : new String[][]{
                 {"noTrace", "addi x1, x0, 5\n"},
+                {"traceTooLong", "RV32I trace 1\n" + String.join("", java.util.Collections.nCopies(100001, step)) + "end limit\n"},
                 {"emptyTrace", "RV32I trace 1\nend loop\n"},
                 {"damagedTrace", "RV32I trace 1\nstep 00000000 00500093 x1=00000005 | addi x1, x0, 5\n"},
                 {"damagedTrace", "RV32I trace 1\nstep 00000000 00500093 x99=00000005 | addi x1, x0, 5\nend loop\n"}})

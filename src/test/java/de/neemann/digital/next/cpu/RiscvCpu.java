@@ -39,7 +39,13 @@ public final class RiscvCpu {
         /** Fetch, then execute. The program counter changes at the end of the instruction. */
         MULTI_LATE,
         /** Five stages with forwarding. A taken branch throws two instructions away. */
-        PIPELINE
+        PIPELINE,
+        /** Three stages: fetch, execute, write back. A taken branch throws one instruction away. */
+        SHORT_PIPELINE;
+
+        boolean isPipeline() {
+            return this == PIPELINE || this == SHORT_PIPELINE;
+        }
     }
 
     public enum Option {
@@ -54,7 +60,13 @@ public final class RiscvCpu {
         /** Writes to x0 are stored, but x0 always reads as 0 */
         X0_READS_ZERO,
         /** The program is in an EEPROM, not in a ROM */
-        PROGRAM_IN_EEPROM
+        PROGRAM_IN_EEPROM,
+        /** Two RAMs without a label hold the registers, one for each read port */
+        REGISTERS_IN_TWO_RAMS,
+        /** A register without a label holds the next address and counts earlier than the program counter */
+        NEXT_ADDRESS_REGISTER,
+        /** The registers are in a RAM, and the data memory is as small as they are */
+        SMALL_DATA_MEMORY
     }
 
     public enum Fault {
@@ -292,10 +304,17 @@ public final class RiscvCpu {
         part("Register").set(Keys.LABEL, label).set(Keys.VALUE_IS_PROBE, !label.isEmpty()).set(Keys.BITS, bits).pin("D", in).pin("C", clock).pin("en", enable).pin("Q", out).place();
     }
 
-    /** Between two stages of the pipeline. In the other processors both stages are the same. */
+    /** Between two stages that only the long pipeline has. */
     private String stage(String net, int bits, String keep, String clear) {
-        if (kind != Kind.PIPELINE)
-            return net;
+        return kind == Kind.PIPELINE ? pipelineRegister(net, bits, keep, clear) : net;
+    }
+
+    /** After the first and before the last stage of a pipeline. In the other processors both stages are the same. */
+    private String outerStage(String net, int bits, String keep, String clear) {
+        return kind.isPipeline() ? pipelineRegister(net, bits, keep, clear) : net;
+    }
+
+    private String pipelineRegister(String net, int bits, String keep, String clear) {
         String in = clear == null ? net : mux(clear, bits, net, constant(bits, 0));
         return register("", bits, in, clear == null || keep.equals("one") ? keep : or(keep, clear));
     }
@@ -330,8 +349,10 @@ public final class RiscvCpu {
             register("", 30, split("pcNext", 32, "2-31"), pcEnable, "clk", "pcWords");
             part("Splitter").set(Keys.INPUT_SPLIT, "2,30").set(Keys.OUTPUT_SPLIT, "32").pin("0,1", constant(2, 0)).pin("2-31", "pcWords").pin("0-31", "pc").place();
         } else
-            register(pipeline ? "" : "PC", 32, "pcNext", pcEnable, "clk", "pc");
+            register(kind.isPipeline() ? "" : "PC", 32, "pcNext", pcEnable, "clk", "pc");
         String behind = add("pc", constant(32, 4));
+        if (options.contains(Option.NEXT_ADDRESS_REGISTER))
+            register("", 32, behind, multi ? fetch : go);
         part("Multiplexer").set(Keys.BITS, 32).set(Keys.SELECTOR_BITS, 1).pin("sel", "jump").pin("in_0", behind).pin("in_1", "target").pin("out", "pcNext").place();
         String fetched = fresh();
         Part program = part(options.contains(Option.PROGRAM_IN_EEPROM) ? "EEPROM" : "ROM").set(Keys.LABEL, "Program")
@@ -342,8 +363,8 @@ public final class RiscvCpu {
             program.pin("sel", "one");
         program.place();
         String flush = has(Fault.NO_FLUSH) ? "zero" : "jump";
-        String inst = multi ? register("Instruction", 32, fetched, fetch) : stage(fetched, 32, go, flush);
-        String pc = multi && kind == Kind.MULTI_EARLY ? register("OldPC", 32, "pc", fetch) : stage("pc", 32, go, null);
+        String inst = multi ? register("Instruction", 32, fetched, fetch) : outerStage(fetched, 32, go, flush);
+        String pc = multi && kind == Kind.MULTI_EARLY ? register("OldPC", 32, "pc", fetch) : outerStage("pc", 32, go, null);
 
         section("Decode: fields, control and immediate");
         String rd = split(inst, 32, "7-11");
@@ -354,7 +375,7 @@ public final class RiscvCpu {
         String control = fresh();
         part("ROM").set(Keys.LABEL, "Control").set(Keys.BITS, 16).set(Keys.ADDR_BITS, 5).set(Keys.DATA, control())
                 .pin("A", split(inst, 32, "2-6")).pin("sel", "one").pin("D", control).place();
-        if (pipeline || multi) // an empty instruction register does nothing
+        if (kind != Kind.SINGLE) // an empty instruction register does nothing
             control = mux(split(inst, 32, "0"), 16, constant(16, 0), control);
         String sign = split(inst, 32, "31");
         String immI = extend(split(inst, 32, "20-31"), 12, !has(Fault.IMMEDIATE_ZERO_EXTENDED));
@@ -371,8 +392,8 @@ public final class RiscvCpu {
         String a;
         String b;
         registers(rs1, rs2);
-        a = pipeline ? bypass("readA", rs1) : "readA";
-        b = pipeline ? bypass("readB", rs2) : "readB";
+        a = kind.isPipeline() ? bypass("readA", rs1) : "readA";
+        b = kind.isPipeline() ? bypass("readB", rs2) : "readB";
 
         section("Execute");
         if (pipeline) {
@@ -442,9 +463,9 @@ public final class RiscvCpu {
         String back = mux(compare(split(control, 16, "11-13"), constant(3, 1), 3, false)[1], 32, value, loaded);
 
         section("Write back");
-        back = stage(back, 32, "one", null);
-        control = stage(control, 16, "one", null);
-        rd = stage(rd, 5, "one", null);
+        back = outerStage(back, 32, "one", null);
+        control = outerStage(control, 16, "one", null);
+        rd = outerStage(rd, 5, "one", null);
         String write = split(control, 16, "0");
         if (has(Fault.WRITE_REGISTER_WRONG))
             rd = join(4, split(rd, 5, "0-3"), 1, "zero");
@@ -494,6 +515,11 @@ public final class RiscvCpu {
             }
             muxA.place();
             muxB.place();
+        } else if (options.contains(Option.REGISTERS_IN_TWO_RAMS) || options.contains(Option.SMALL_DATA_MEMORY)) {
+            String[][] ports = {{rs1, readA}, {second, readB}};
+            for (String[] port : ports)
+                part("RAMDualAccess").set(Keys.BITS, 32).set(Keys.ADDR_BITS, 5).pin("1A", "rdW").pin("1Din", "back").pin("str", "writeW")
+                        .pin("C", clock).pin("ld", "zero").pin("1D", fresh()).pin("2A", port[0]).pin("2D", port[1]).place();
         } else
             part("RegisterFile").set(Keys.LABEL, "Registers").set(Keys.BITS, 32).set(Keys.ADDR_BITS, 5)
                     .pin("Din", "back").pin("we", "writeW").pin("Rw", "rdW").pin("C", clock).pin("Ra", rs1).pin("Rb", second)
@@ -539,7 +565,6 @@ public final class RiscvCpu {
 
     private String memory(String address, String data, String funct3, String store) {
         String size = split(funct3, 3, "0-1");
-        String word = split(address, 32, "2-9");
         String amount = join(3, constant(3, 0), 2, split(address, 32, "0-1"));
         String storeAmount = has(Fault.STORE_BYTE_WRONG_PLACE) ? constant(5, 0) : amount;
         long half = has(Fault.STORE_HALF_IS_BYTE) ? 0xffL : 0xffffL;
@@ -552,15 +577,16 @@ public final class RiscvCpu {
             for (int i = 0; i < bytes.length; i++) {
                 bytes[i] = fresh();
                 part("RAMDualPort").set(Keys.LABEL, "Data " + i).set(Keys.BITS, 8).set(Keys.ADDR_BITS, 8)
-                        .pin("A", word).pin("Din", split(moved, 32, 8 * i + "-" + (8 * i + 7))).pin("str", and(store, split(mask, 32, "" + 8 * i)))
+                        .pin("A", split(address, 32, "2-9")).pin("Din", split(moved, 32, 8 * i + "-" + (8 * i + 7))).pin("str", and(store, split(mask, 32, "" + 8 * i)))
                         .pin("C", "clk").pin("ld", "one").pin("D", bytes[i]).place();
             }
             old = join(8, bytes[0], 8, bytes[1], 8, bytes[2], 8, bytes[3]);
         } else {
             old = fresh();
             String merged = gate("Or", 32, gate("And", 32, old, not(mask, 32)), gate("And", 32, moved, mask));
-            part("RAMDualPort").set(Keys.LABEL, "Data").set(Keys.BITS, 32).set(Keys.ADDR_BITS, 8)
-                    .pin("A", word).pin("Din", merged).pin("str", store).pin("C", "clk").pin("ld", "one").pin("D", old).place();
+            int bits = options.contains(Option.SMALL_DATA_MEMORY) ? 5 : 8;
+            part("RAMDualPort").set(Keys.LABEL, "Data").set(Keys.BITS, 32).set(Keys.ADDR_BITS, bits)
+                    .pin("A", split(address, 32, "2-" + (bits + 1))).pin("Din", merged).pin("str", store).pin("C", "clk").pin("ld", "one").pin("D", old).place();
         }
         String shifted = shift(old, has(Fault.LOAD_BYTE_ALWAYS_LOWEST) ? constant(5, 0) : amount, false, false);
         String low8 = split(shifted, 32, "0-7");

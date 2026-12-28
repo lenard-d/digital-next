@@ -63,6 +63,9 @@ export async function compareCpu(d: DocState): Promise<void> {
   try {
     if (!(await findParts(d.id))) return
     update(d.id, { result: { ...(await core<CpuResult>('cpu.compare', { docId: d.id, ...of })), of } })
+  } catch (e) {
+    // A tab that was closed in the meantime needs no answer.
+    if (useStore.getState().docs.some((open) => open.id === d.id)) throw e
   } finally {
     update(d.id, { running: false })
   }

@@ -160,7 +160,8 @@ export type CpuPart = { id: string; name: string; place: string }
 export type CpuParts = { roles: Record<CpuRole, { options: CpuPart[]; chosen: string }>; revision: number }
 /** An instruction and what a correct CPU changes. `value` is for the register or the store. */
 export type CpuStep = { number: number; address: number; text: string; register?: number; store?: number; value?: number }
-type CpuCompared = { steps: number; pipeline: boolean; memoryCompared: boolean; parts: Record<CpuRole, string>; revision: number }
+/** With `pcAhead`, a wrong jump without any effect can stay unseen. `wholeProgram` is false when the trace stops before the program does. */
+type CpuCompared = { steps: number; wholeProgram: boolean; pipeline: boolean; pcAhead: boolean; memoryCompared: boolean; parts: Record<CpuRole, string>; revision: number }
 export type CpuDifference = CpuCompared & {
   kind: 'register' | 'memory' | 'pc' | 'stuck'
   place: number

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fileName, run } from '../actions'
 import { core } from '../api'
 import { t, type StringKey } from '../../../shared/i18n'
@@ -33,6 +33,7 @@ const PROBLEMS: Record<string, StringKey> = {
   wrongStart: 'cpuWrongStart',
   tooSlow: 'cpuTooSlow',
   stopped: 'cpuStopped',
+  traceTooLong: 'cpuTraceTooLong',
 }
 /** Smaller numbers are easy to read without the hexadecimal form. */
 const SMALL = 256
@@ -113,6 +114,7 @@ export function CpuPanel({ doc }: { doc: DocState }): React.JSX.Element {
       {cpu.error && <p className="cpu-problem">{cpu.error}</p>}
       <div role="status">
         {stale && <p>{t('cpuStale')}</p>}
+        {result && programName(result.of) !== programName(cpu.chosen) && <p className="muted">{t('cpuResultOf', programName(result.of))}</p>}
         {result && (
           <div className="cpu-result">
             {'problem' in result ? (
@@ -123,7 +125,9 @@ export function CpuPanel({ doc }: { doc: DocState }): React.JSX.Element {
               <Difference result={result} onShow={sim || stale ? undefined : () => run(showDifference({ ...result, of: result.of }))} shown={!!sim} />
             )}
             {'kind' in result && result.kind === 'stuck' && <p className="muted">{t('cpuStuckHint')}</p>}
-            {'kind' in result && result.pipeline && result.kind !== 'equal' && <p className="muted">{t('cpuPipeline')}</p>}
+            {'kind' in result && result.pipeline && <p className="muted">{t(result.kind === 'equal' ? 'cpuPipelineEqual' : 'cpuPipeline')}</p>}
+            {'kind' in result && result.kind === 'equal' && result.pcAhead && !result.pipeline && <p className="muted">{t('cpuPcAhead')}</p>}
+            {'kind' in result && result.kind === 'equal' && !result.wholeProgram && <p className="muted">{t('cpuTraceEnds', result.steps)}</p>}
             {'kind' in result && !result.memoryCompared && <p className="muted">{t('cpuWithoutMemory')}</p>}
           </div>
         )}
@@ -145,6 +149,10 @@ function problem({ problem: code, args }: CpuProblem): string {
 
 function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown: boolean; onShow?: () => void }): React.JSX.Element {
   const step = r.context[r.context.length - 1]
+  const wrong = useRef<HTMLTableRowElement>(null)
+  useEffect(() => {
+    void wrong.current?.scrollIntoView({ block: 'nearest' })
+  }, [r])
   return (
     <>
       <p className="cpu-sentence fail">
@@ -173,7 +181,7 @@ function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown
         </thead>
         <tbody>
           {r.context.map((s) => (
-            <tr key={s.number} className={s === step ? 'fail' : ''}>
+            <tr key={s.number} ref={s === step ? wrong : undefined} className={s === step ? 'fail' : ''}>
               <td>{s.number}</td>
               <td>{hex(s.address)}</td>
               <td>

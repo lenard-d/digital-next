@@ -160,6 +160,7 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 - Digital Next sucht Register, Befehlszähler, Speicher und Takt selbst, auch in Unterschaltungen. Eine andere Wahl steht im Schlüssel `DigitalNextCpu` der Datei. Digital v0.31 behält ihn.
 - Register: ein Registerspeicher, ein RAM mit 32 × 32 Bit oder Register mit den Bezeichnungen x0 bis x31 (auch r0, a0, sp). Programmspeicher: ROM, EEPROM oder RAM mit 32 Bit. Datenspeicher: ein RAM mit 32 Bit oder vier mit 8 Bit, deren Bezeichnungen sich in der Nummer unterscheiden.
 - Der Vergleich zählt Registerwerte, nicht Takte. Darum gehen auch CPUs mit mehreren Takten je Befehl. In einer Pipeline zählt der Befehlszähler nicht mit, ein falscher Sprung zeigt sich erst an einem falschen Wert danach.
+- Zeigt der Befehlszähler schon spätere Befehle, bleibt ein falscher Sprung unbemerkt, wenn er kein Register und keinen Speicher ändert. Das Panel sagt es bei "Kein Unterschied" dazu. In einer Pipeline kann es einen falschen Sprung ein oder zwei Befehle zu spät nennen.
 - Das Programm beginnt an Adresse 0, alle Register sind 0. Nicht möglich: Interrupts, CSR, Geräte, 64 Bit, Erweiterung M.
 - Fünf Programme liegen bei. Eine eigene Trace-Datei erzeugt RV Next. Das Format steht dort in `src/sidecar/PROTOCOL.md`.
 
