@@ -795,7 +795,6 @@ public class SidecarTest extends TestCase {
         assertTrue(fails("doc.extract", extraction(call("doc.snapshot", p("docId", doc)), "Logic", 2)));
         JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
         assertTrue(fails("doc.extract", extraction(saved, "../Bad", 2)));
-        assertTrue(fails("doc.extract", extraction(saved, "Logic", 0, 2)));
         assertTrue(fails("doc.extract", extraction(saved, "Logic", 3)));
         assertTrue(fails("doc.extract", extraction(saved, "Logic").put("wires", new JSONArray("[0]"))));
         File existing = new File(folder, "Taken.dig");
@@ -845,10 +844,53 @@ public class SidecarTest extends TestCase {
         JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
         JSONObject target = p("docId", doc);
         JSONArray rows = call("analyse.run", target).getJSONArray("rows");
-        JSONObject after = call("doc.extract", extraction(saved, "Vote", 1, 2, 3, 4).put("wires", new JSONArray("[1,4,5]")));
+        JSONObject after = call("doc.extract", extraction(saved, "Vote", 0, 1, 2, 3, 4, 5, 6, 7, 8).put("wires", new JSONArray("[1,4,5]")));
+        assertEquals(5, after.getJSONArray("kept").length());
         JSONArray parts = after.getJSONArray("elements");
         assertEquals(4, parts.getJSONObject(parts.length() - 1).getJSONArray("pins").length());
         assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+    }
+
+    public void testExtractKeepsTunnelNetsSeparate() throws Exception {
+        File folder = Files.createTempDirectory("tunnels").toFile();
+        int doc = gateCircuit("And");
+        call("doc.insertElement", p("docId", doc, "name", "Tunnel", "x", 0, "y", 0, "attrs", p("NetName", "Vote_B")));
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        JSONObject target = p("docId", doc);
+        JSONArray rows = call("analyse.run", target).getJSONArray("rows");
+        JSONObject after = call("doc.extract", extraction(saved, "Vote", 2));
+        assertTrue(after.getBoolean("addedTunnels"));
+        assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+    }
+
+    public void testExtractConstantLeavesOutputVisible() throws Exception {
+        File folder = Files.createTempDirectory("constant").toFile();
+        File file = new File(Resources.getRoot(), "dig/hdl/const3.dig");
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        JSONArray parts = call("doc.extract", extraction(saved, "Zero", 1)).getJSONArray("elements");
+        JSONArray output = parts.getJSONObject(0).getJSONArray("box");
+        JSONArray block = parts.getJSONObject(1).getJSONArray("box");
+        assertTrue(block.getInt(2) < output.getInt(0) || output.getInt(2) < block.getInt(0)
+                || block.getInt(3) < output.getInt(1) || output.getInt(3) < block.getInt(1));
+    }
+
+    public void testExtractReadOnlyFolder() throws Exception {
+        File folder = Files.createTempDirectory("readonly").toFile();
+        int doc = gateCircuit("And");
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        if (!folder.setWritable(false))
+            return;
+        try {
+            if (!folder.canWrite()) {
+                assertTrue(fails("doc.extract", extraction(saved, "Logic", 2)));
+                assertEquals("extractWrite", new JSONObject(out.toString(StandardCharsets.UTF_8))
+                        .getJSONObject("error").getString("message"));
+                assertFalse(new File(folder, "Logic.dig").exists());
+            }
+        } finally {
+            assertTrue(folder.setWritable(true));
+        }
     }
 
     public void testExtractSplitter() throws Exception {
@@ -857,8 +899,7 @@ public class SidecarTest extends TestCase {
         File folder = Files.createTempDirectory("split").toFile();
         JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
         assertCounts(call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0), 256, 0, false);
-        assertTrue(fails("doc.extract", extraction(saved, "Slices", 0, 5)));
-        call("doc.extract", extraction(saved, "Slices", 0));
+        call("doc.extract", extraction(saved, "Slices", 0, 5));
         call("doc.save", p("docId", doc));
         assertCounts(call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0), 256, 0, false);
     }

@@ -256,8 +256,9 @@ public final class Sidecar {
             DocumentSession d = editable(p);
             if (p.getInt("revision") != d.getRevision() || d.getFile() != null && !d.getFile().getPath().equals(p.optString("file")))
                 return outdated();
-            new ExtractSubcircuit(d, selection(p)).create(p.getString("name"));
-            return snapshot(d);
+            ExtractSubcircuit extraction = new ExtractSubcircuit(d, selection(p));
+            extraction.create(p.getString("name"));
+            return snapshot(d).put("kept", extraction.kept()).put("addedTunnels", extraction.addedTunnels());
         });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);

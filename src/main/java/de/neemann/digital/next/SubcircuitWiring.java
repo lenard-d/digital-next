@@ -5,7 +5,11 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.elements.Circuit;
+import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.graphics.GraphicMinMax;
+import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.PinException;
 import de.neemann.digital.draw.elements.Wire;
@@ -13,7 +17,7 @@ import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.model.Net;
 import de.neemann.digital.draw.model.NetList;
 
-import java.io.IOException;
+import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,8 +32,85 @@ final class SubcircuitWiring {
     private final Set<Integer> bends = new HashSet<>();
     private final Set<Vector> unused = new HashSet<>();
 
-    SubcircuitWiring(Circuit circuit) {
+    private final ShapeFactory shapes;
+    private final List<Wire> original = new ArrayList<>();
+    private final Set<Net> retained = new HashSet<>();
+    private int count;
+
+    SubcircuitWiring(Circuit circuit, ShapeFactory shapes) {
         this.circuit = circuit;
+        this.shapes = shapes;
+    }
+
+    void start() {
+        original.clear();
+        original.addAll(circuit.getWires());
+        retained.addAll(expected.keySet());
+        count = circuit.getElements().size();
+    }
+
+    void reset() {
+        circuit.getElements().subList(count, circuit.getElements().size()).clear();
+        circuit.getWires().clear();
+        circuit.getWires().addAll(original);
+        expected.keySet().retainAll(retained);
+        bends.clear();
+    }
+
+    static List<Vector> positions(Circuit circuit, Vector origin) {
+        List<Vector> choices = new ArrayList<>();
+        choices.add(origin);
+        for (int r : new int[]{20, 40, 60, 100, 160, 240, 400})
+            for (int x : new int[]{0, -r, r})
+                for (int y : new int[]{0, -r, r})
+                    if (x != 0 || y != 0)
+                        choices.add(origin.add(x, y));
+        int right = origin.x;
+        for (VisualElement part : circuit.getElements())
+            right = Math.max(right, part.getMinMax(false).getMax().x);
+        for (Wire wire : circuit.getWires())
+            right = Math.max(right, Math.max(wire.p1.x, wire.p2.x));
+        choices.add(new Vector(Math.floorDiv(right, 20) * 20 + 160, origin.y));
+        return choices;
+    }
+
+    boolean free(VisualElement block, boolean tunnels) {
+        GraphicMinMax box = block.getMinMax(false);
+        for (VisualElement part : circuit.getElements()) {
+            int margin = tunnels ? 100 : 5;
+            GraphicMinMax other = part.getMinMax(tunnels);
+            if (other.getMin().x <= box.getMax().x + margin && other.getMax().x >= box.getMin().x - margin
+                    && other.getMin().y <= box.getMax().y + 5 && other.getMax().y >= box.getMin().y - 5)
+                return false;
+        }
+        return !crosses(block);
+    }
+
+    boolean crosses(VisualElement block) {
+        GraphicMinMax box = block.getMinMax(false);
+        int x = block.getPos().x;
+        int right = x;
+        for (Pin pin : block.getPins())
+            right = Math.max(right, pin.getPos().x);
+        if (right == x)
+            right = box.getMax().x;
+        Rectangle2D body = new Rectangle2D.Double(x + 1, box.getMin().y, Math.max(1, right - x - 2),
+                box.getMax().y - box.getMin().y);
+        for (Wire w : circuit.getWires())
+            if (body.intersectsLine(w.p1.x, w.p1.y, w.p2.x, w.p2.y))
+                return true;
+        return false;
+    }
+
+    void tunnel(Vector pos, String label, boolean left) {
+        VisualElement part = new VisualElement("Tunnel").setShapeFactory(shapes).setPos(pos).setRotation(left ? 2 : 0);
+        part.getElementAttributes().set(Keys.NETNAME, label);
+        circuit.add(part);
+    }
+
+    void link(Net net, Vector end, List<Vector> pins, String label, boolean left) {
+        tunnel(end, label, left);
+        expect(net, end, pins);
     }
 
     void unused(Vector pos) {
@@ -48,10 +129,14 @@ final class SubcircuitWiring {
         expected.put(net, points);
     }
 
-    void connect(Net net, Vector end, List<Vector> pins) {
+    private void expect(Net net, Vector end, List<Vector> pins) {
         List<Vector> points = new ArrayList<>(pins);
         points.add(end);
         expected.put(net, points);
+    }
+
+    void connect(Net net, Vector end, List<Vector> pins) {
+        expect(net, end, pins);
         for (Vector pin : pins) {
             if (pin.y == end.y || pin.x == end.x) {
                 line(end, pin);
@@ -86,21 +171,23 @@ final class SubcircuitWiring {
             circuit.getWires().add(new Wire(a, b));
     }
 
-    void verify() throws PinException, IOException {
+    boolean valid() {
         circuit.elementsMoved();
-        NetList actual = new NetList(circuit);
+        NetList actual;
+        try {
+            actual = new NetList(circuit);
+        } catch (PinException disconnectedTunnel) {
+            return false;
+        }
         Set<Net> seen = new HashSet<>();
         for (List<Vector> points : expected.values()) {
             Net net = actual.getNetOfPos(points.get(0));
             if (net == null || !seen.add(net) || !points.stream().allMatch(net::contains))
-                throw conflict();
+                return false;
         }
         for (Vector p : unused)
             if (actual.getNetOfPos(p) != null)
-                throw conflict();
-    }
-
-    private IOException conflict() {
-        return new IOException("Cannot reconnect the wires safely. Leave more space around the selection.");
+                return false;
+        return true;
     }
 }

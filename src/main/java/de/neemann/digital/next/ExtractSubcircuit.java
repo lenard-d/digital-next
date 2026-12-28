@@ -10,6 +10,8 @@ import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.elements.Pins;
+import de.neemann.digital.draw.elements.Tunnel;
 import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
@@ -26,6 +28,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,85 +52,125 @@ final class ExtractSubcircuit {
     private final Map<Pin, VisualElement> owners = new IdentityHashMap<>();
     private final List<Port> ports = new ArrayList<>();
     private final SubcircuitWiring outside;
-    private final SubcircuitWiring inside = new SubcircuitWiring(inner);
+    private final SubcircuitWiring inside;
     private final Set<VisualElement> selected;
+
+    private final JSONArray kept = new JSONArray();
+    private final Set<String> names = new HashSet<>();
+    private boolean tunnels;
 
     ExtractSubcircuit(DocumentSession doc, ItemSelection selection) throws Exception {
         this.doc = doc;
         if (doc.getFile() == null || !doc.getFile().isFile())
-            throw new IOException("Save the circuit before creating a subcircuit.");
+            throw new IOException("extractSave");
         outer = doc.getCircuit().createDeepCopy();
-        outside = new SubcircuitWiring(outer);
+        outside = new SubcircuitWiring(outer, doc.getShapeFactory());
+        inside = new SubcircuitWiring(inner, doc.getShapeFactory());
         selected = new HashSet<>(selection.getElements(outer));
-        if (selected.isEmpty())
-            throw new IOException("Select gates or splitters. Wires alone cannot form a subcircuit.");
         checkParts();
-        NetList nets = new NetList(outer);
-        ModelCreator model = new ModelCreator(outer, doc.getLibrary(), false, nets, "", 0, null);
-        for (ModelEntry entry : model)
-            for (Pin pin : entry.getPins()) {
-                owners.put(pin, entry.getVisualElement());
-                if (nets.getNetOfPin(pin) == null)
-                    (selected.contains(entry.getVisualElement()) ? inside : outside).unused(pin.getPos());
-            }
-        Set<Wire> wires = new HashSet<>(selection.getWires(outer));
-        for (Net net : nets)
-            partition(net, wires);
+        partition();
         if (ports.isEmpty())
-            throw new IOException("The selection has no connections to other parts.");
-        model.createModel(false);
-        for (VisualElement part : selection.getElements(outer))
-            inner.add(part);
+            throw new IOException("extractDisconnected");
+        for (VisualElement part : outer.getElements())
+            if (selected.contains(part))
+                inner.add(part);
         outer.getElements().removeAll(selected);
+    }
+
+    JSONArray kept() {
+        return kept;
+    }
+
+    boolean addedTunnels() {
+        return tunnels;
     }
 
     private void checkParts() throws IOException {
         if (outer.getAttributes().get(Keys.LOCKED_MODE))
-            throw new IOException("Unlock this circuit before extracting parts.");
+            throw new IOException("extractLocked");
         if (outer.getAttributes().get(Keys.IS_GENERIC))
-            throw new IOException("Generic circuits cannot be split.");
+            throw new IOException("extractGeneric");
         for (VisualElement part : outer.getElements()) {
             String name = part.getElementName();
-            if (part.getElementAttributes().get(Keys.IS_HIGH_Z) || part.getElementAttributes().get(Keys.INPUT_DEFAULT).isHighZ())
-                throw new IOException("Tri-state signals cannot be split.");
-            if (!LOGIC.contains(name)) {
-                if (!Arrays.asList("In", "Out", "Testcase", "Text").contains(name))
-                    throw new IOException("Unsupported part: " + name + ". Use gates, splitters and ordinary inputs and outputs.");
-                if (selected.contains(part))
-                    throw new IOException("Leave " + name + " outside the selection.");
-            }
+            if (part.equalsDescription(Tunnel.DESCRIPTION))
+                names.add(part.getElementAttributes().get(Keys.NETNAME).trim().toLowerCase(Locale.ROOT));
+            if (!selected.contains(part))
+                continue;
+            if (Arrays.asList("In", "Out", "Clock", "Text", "Testcase", "Tunnel").contains(name)) {
+                selected.remove(part);
+                kept.put(name);
+            } else if (!LOGIC.contains(name))
+                throw new IOException("extractUnsupported:" + name);
         }
+        if (selected.isEmpty())
+            throw new IOException("extractSelect");
         JSONArray notes = CircuitNotes.read(outer);
         if (notes == null)
-            throw new IOException("Cannot check note arrows in this circuit.");
+            throw new IOException("extractNotes");
         for (int i = 0; i < notes.length(); i++)
             if (notes.getJSONObject(i).has("arrow"))
-                throw new IOException("Remove note arrows first. Their targets could move.");
+                throw new IOException("extractArrows");
     }
 
-    private void partition(Net net, Set<Wire> wires) throws IOException {
+    // ModelCreator flattens subcircuits. Route only the physical pins in this file.
+    // Use the flattened model to check the actual signal behind a subcircuit pin.
+    private void partition() throws Exception {
+        NetList physical = new NetList(outer);
+        NetList flat = new NetList(outer);
+        ModelCreator model = new ModelCreator(outer, doc.getLibrary(), false, flat, "", 0, null);
+        Map<VisualElement, Pins> pins = new IdentityHashMap<>();
+        for (ModelEntry entry : model)
+            pins.put(entry.getVisualElement(), entry.getPins());
+        for (VisualElement part : outer.getElements()) {
+            Pins local = pins.containsKey(part) ? pins.get(part) : part.getPins();
+            for (Pin pin : local) {
+                owners.put(pin, part);
+                physical.add(pin);
+            }
+        }
+        for (Pin pin : owners.keySet())
+            if (physical.getNetOfPin(pin) == null)
+                (selected.contains(owners.get(pin)) ? inside : outside).unused(pin.getPos());
+        for (Net net : physical) {
+            Pin contact = net.getPins().stream().filter(p -> selected.contains(owners.get(p))).findFirst().orElse(null);
+            if (contact == null)
+                outside.keep(net);
+            else
+                partition(net, flat.getNetOfPin(contact));
+        }
+        model.createModel(false).close();
+    }
+
+    private void partition(Net net, Net signal) throws IOException {
         Port port = new Port(net);
         for (Pin pin : net.getPins()) {
             boolean in = selected.contains(owners.get(pin));
             (in ? port.internal : port.external).add(pin.getPos());
             if (pin.getDirection() == Pin.Direction.both)
-                throw new IOException("Bidirectional pins cannot be split.");
+                throw new IOException("extractBus");
             if (pin.getDirection() == Pin.Direction.output) {
                 if (port.driver != null)
-                    throw new IOException("A net has several drivers. Use one driver per net.");
+                    throw new IOException("extractDrivers");
                 port.driver = pin;
                 port.output = in;
             }
         }
-        List<Wire> lines = net.getWires();
-        if (port.internal.isEmpty()) {
-            if (lines != null && lines.stream().anyMatch(wires::contains))
-                throw new IOException("A selected wire has no selected part. Deselect it.");
-            outside.keep(net);
-            return;
+        if (port.driver == null || signal == null)
+            throw new IOException("extractNoDriver");
+        for (Pin pin : signal.getPins()) {
+            if (pin.getDirection() == Pin.Direction.both || pin.isSwitchPin())
+                throw new IOException("extractBus");
+            if (pin.getDirection() == Pin.Direction.output) {
+                if (port.bits != 0)
+                    throw new IOException("extractDrivers");
+                if (pin.getValue() == null || pin.getValue().isHighZ() || pin.getValue().getDirection() == Pin.Direction.both)
+                    throw new IOException("extractBus");
+                port.bits = pin.getValue().getBits();
+            }
         }
-        if (port.driver == null)
-            throw new IOException("A selected net has no driver.");
+        if (port.bits == 0)
+            throw new IOException("extractNoDriver");
+        List<Wire> lines = net.getWires();
         if (lines != null)
             outer.getWires().removeAll(lines);
         if (port.external.isEmpty()) {
@@ -142,15 +185,21 @@ final class ExtractSubcircuit {
     void create(String name) throws Exception {
         if (!name.matches("[\\p{L}0-9_][\\p{L}0-9_ -]{0,63}") || name.endsWith(" ")
                 || name.toUpperCase(Locale.ROOT).matches("CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]"))
-            throw new IOException("Use a name of up to 64 letters, digits, spaces, underscores or hyphens, without .dig.");
+            throw new IOException("extractInvalid");
         File file = new File(doc.getFile().getParentFile(), name + ".dig");
         doc.getLibrary().updateEntries();
         if (doc.getLibrary().getElementNodeOrNull(file.getName()) != null || file.exists())
-            throw new IOException("A circuit named " + file.getName() + " already exists.");
+            throw new IOException("extractExists:" + file.getName());
         layout(file);
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         inner.save(data);
-        Files.write(file.toPath(), data.toByteArray(), StandardOpenOption.CREATE_NEW);
+        try {
+            Files.write(file.toPath(), data.toByteArray(), StandardOpenOption.CREATE_NEW);
+        } catch (FileAlreadyExistsException existing) {
+            throw new IOException("extractExists:" + file.getName());
+        } catch (IOException failure) {
+            throw new IOException("extractWrite");
+        }
         doc.getLibrary().updateEntries();
         doc.modify(new Modification<Circuit>() {
             @Override
@@ -185,6 +234,10 @@ final class ExtractSubcircuit {
             for (int i = 2; !used.add(label.toLowerCase(Locale.ROOT)); i++)
                 label = base + "_" + i;
             byName.put(label, port);
+            String baseName = file.getName().substring(0, file.getName().length() - 4) + "_" + label;
+            port.link = baseName;
+            for (int i = 2; !names.add(port.link.toLowerCase(Locale.ROOT)); i++)
+                port.link = baseName + "_" + i;
             int y = Math.max(port.output ? outputs : inputs, port.internal.stream().min(ORDER).get().y);
             if (port.output)
                 outputs = y + 40;
@@ -192,12 +245,25 @@ final class ExtractSubcircuit {
                 inputs = y + 40;
             Vector end = new Vector(grid(port.output ? right + 100 : left - 100), y);
             VisualElement io = new VisualElement(port.output ? "Out" : "In").setPos(end).setShapeFactory(doc.getShapeFactory());
-            io.getElementAttributes().set(Keys.LABEL, label).set(Keys.BITS, port.driver.getValue().getBits());
+            io.getElementAttributes().set(Keys.LABEL, label).set(Keys.BITS, port.bits);
             inner.add(io);
-            inside.connect(port.net, end, port.internal);
+            port.end = end;
         }
-        inside.verify();
-        new ModelCreator(inner.createDeepCopy(), doc.getLibrary()).createModel(false);
+        inside.start();
+        for (Port port : ports)
+            inside.connect(port.net, port.end, port.internal);
+        if (!inside.valid()) {
+            inside.reset();
+            for (Port port : ports) {
+                inside.link(port.net, port.end, port.internal, port.link, port.output);
+                for (Vector pos : new HashSet<>(port.internal))
+                    inside.tunnel(pos, port.link, !port.output);
+            }
+            tunnels = true;
+            if (!inside.valid())
+                throw new IOException("extractRoute");
+        }
+        new ModelCreator(inner.createDeepCopy(), doc.getLibrary()).createModel(false).close();
 
         addBlock(file, left, top, byName);
     }
@@ -208,19 +274,50 @@ final class ExtractSubcircuit {
         ElementLibrary preview = new ElementLibrary() {
             @Override
             public ElementTypeDescription getElementType(String elementName) throws ElementNotFoundException {
-                return file.getName().equals(elementName) ? type : super.getElementType(elementName);
+                return file.getName().equals(elementName) ? type : doc.getLibrary().getElementType(elementName);
             }
         };
-        VisualElement block = new VisualElement(file.getName()).setShapeFactory(new ShapeFactory(preview))
-                .setPos(new Vector(grid(left), top));
-        outer.add(block);
-        for (Pin pin : block.getPins()) {
-            Port port = byName.get(pin.getName());
-            outside.connect(port.net, pin.getPos(), port.external);
+        VisualElement block = new VisualElement(file.getName()).setShapeFactory(new ShapeFactory(preview));
+        for (boolean links : new boolean[]{false, true}) {
+            if (!links && ports.stream().anyMatch(port -> !port.net.getLabels().isEmpty()))
+                continue;
+            if (links) {
+                for (Port port : ports) {
+                    if (port.net.getWires() != null)
+                        outer.getWires().addAll(port.net.getWires());
+                    if (port.net.getLabels().isEmpty())
+                        outside.tunnel(port.internal.get(0), port.link, !port.output);
+                }
+            }
+            outside.start();
+            for (Vector pos : SubcircuitWiring.positions(outer, new Vector(grid(left), top))) {
+                outside.reset();
+                block.setPos(pos);
+                if (!outside.free(block, links))
+                    continue;
+                outer.add(block);
+                for (Pin pin : block.getPins()) {
+                    Port port = byName.get(pin.getName());
+                    if (links)
+                        linkOutside(port, pin.getPos());
+                    else
+                        outside.connect(port.net, pin.getPos(), port.external);
+                }
+                if (!outside.valid() || outside.crosses(block))
+                    continue;
+                new ModelCreator(outer.createDeepCopy(), preview).createModel(false).close();
+                block.setShapeFactory(doc.getShapeFactory());
+                tunnels |= links;
+                return;
+            }
+            outside.reset();
         }
-        outside.verify();
-        new ModelCreator(outer.createDeepCopy(), preview).createModel(false);
-        block.setShapeFactory(doc.getShapeFactory());
+        throw new IOException("extractRoute");
+    }
+
+    private void linkOutside(Port port, Vector end) {
+        String label = port.net.getLabels().stream().sorted().findFirst().orElse(port.link);
+        outside.link(port.net, end, port.external, label, !port.output);
     }
 
     private static int grid(int position) {
@@ -246,6 +343,9 @@ final class ExtractSubcircuit {
         private final List<Vector> external = new ArrayList<>();
         private Pin driver;
         private boolean output;
+        private int bits;
+        private Vector end;
+        private String link;
 
         private Port(Net net) {
             this.net = net;

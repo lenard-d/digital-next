@@ -2,7 +2,7 @@ import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
-import { t } from '../../shared/i18n'
+import { extractionError, extractionResult, t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
 import { openTableSheet, type Table } from './analysis/tableSheet'
 
@@ -48,8 +48,14 @@ async function loadLibrary(docId: number): Promise<void> {
 export async function extractSubcircuit(d: DocState, name: string): Promise<void> {
   const result = await edit('doc.extract', {
     name: name.trim(), revision: d.snapshot.revision, file: d.snapshot.file, ...d.selection,
-  }, undefined, d)
-  if (result) await loadLibrary(d.id)
+  }, undefined, d).catch((error: unknown) => {
+    toast(extractionError(error instanceof Error ? error.message : ''), 'error')
+    return null
+  })
+  if (!result) return
+  const message = extractionResult(result.kept ?? [], result.addedTunnels ?? false)
+  if (message) toast(message)
+  await loadLibrary(d.id)
 }
 
 export async function newDoc(): Promise<void> {
