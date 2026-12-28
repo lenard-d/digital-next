@@ -15,6 +15,7 @@ export function blockedByNote(): boolean {
   return !!editor
 }
 
+/** The fields are locked while `busy`, because the answer closes the editor and would drop newer text. */
 export function NoteEditor({ initial, target, busy, failure, close, apply, copy, remove }: Props): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const [note, setNote] = useState(initial)
@@ -29,7 +30,7 @@ export function NoteEditor({ initial, target, busy, failure, close, apply, copy,
   function position(point: Pt, arrow: boolean): React.JSX.Element {
     return <fieldset><legend>{arrow ? t('noteArrow') : t('notePosition')}</legend>
       {(['x', 'y'] as const).map((axis) => <label key={axis}>{axis.toUpperCase()}
-        <input type="number" required min={-10000000} max={10000000} defaultValue={point[axis]}
+        <input type="number" readOnly={busy} required min={-10000000} max={10000000} defaultValue={point[axis]}
           onChange={(e) => {
             const value = e.currentTarget.valueAsNumber
             const next = { ...point, [axis]: value }
@@ -46,10 +47,10 @@ export function NoteEditor({ initial, target, busy, failure, close, apply, copy,
         e.preventDefault()
         if (note.text.trim()) apply(note)
       }}>
-        <label>{t('noteText')}<textarea required rows={3} maxLength={2000} value={note.text}
+        <label>{t('noteText')}<textarea readOnly={busy} required rows={3} maxLength={2000} value={note.text}
           onChange={(e) => setNote({ ...note, text: e.target.value })} /></label>
         {position(note, false)}
-        <label><input type="checkbox" checked={!!note.arrow}
+        <label><input type="checkbox" disabled={busy} checked={!!note.arrow}
           onChange={(e) => setNote({ ...note, arrow: e.target.checked ? target : undefined })} /> {t('noteArrow')}</label>
         {note.arrow && position(note.arrow, true)}
         <p>{t('notesHelp')}</p>

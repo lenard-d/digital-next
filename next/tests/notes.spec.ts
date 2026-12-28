@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type ElectronApplication } from '@playwright/test'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,6 +62,63 @@ test('notes move independently of their arrow and leave the circuit alone', asyn
     await command(app, 'openPath', file)
     await expect(copy).toBeVisible()
     await expect(label).toBeVisible()
+  } finally {
+    await quit(app)
+  }
+})
+
+/** The core works as usual, but the window gets the answers to `method` only after 1.5 seconds. */
+async function delayAnswers(app: ElectronApplication, method: string): Promise<void> {
+  await app.evaluate(({ ipcMain }, slow) => {
+    type Handler = (e: unknown, method: string, params: unknown) => Promise<unknown>
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const request = handlers.get('sidecar:request')!
+    handlers.set('sidecar:request', async (e, m, params) => {
+      const answer = await request(e, m, params)
+      if (m === slow) await new Promise((resolve) => setTimeout(resolve, 1500))
+      return answer
+    })
+  }, method)
+}
+
+test('a late answer does not drop typed text or overwrite an undo', async () => {
+  const { app, win } = await launch()
+  try {
+    await command(app, 'new')
+    const button = (name: RegExp) => win.getByRole('button', { name })
+    const editor = win.getByRole('dialog')
+    const text = editor.getByRole('textbox')
+    const apply = editor.getByRole('button', { name: /Apply|Übernehmen/ })
+    await button(/^(Add note|Notiz hinzufügen)$/).click()
+    await text.fill('First')
+    await apply.click()
+    await button(/^First$/).click()
+
+    // Text typed after Apply would be lost, so the fields are locked until the answer comes.
+    await delayAnswers(app, 'doc.notes')
+    await text.fill('Second')
+    await apply.click()
+    await text.focus()
+    await win.keyboard.type('!')
+    await expect(text).toHaveValue('Second')
+    for (const field of [text, editor.getByRole('spinbutton').first()]) await expect(field).not.toBeEditable()
+    await expect(editor.getByRole('checkbox')).toBeDisabled()
+    const second = button(/^Second$/)
+    await expect(second).toBeVisible()
+    await expect(editor).toHaveCount(0)
+
+    // The undo is answered during the drag. The drag started from the renamed note, so it must not bring the name back.
+    await delayAnswers(app, 'doc.undo')
+    const undone = command(app, 'undo')
+    const at = (await second.boundingBox())!
+    await win.mouse.move(at.x + 8, at.y + 8)
+    await win.mouse.down()
+    await win.mouse.move(at.x + 60, at.y + 60, { steps: 4 })
+    await undone
+    await win.mouse.up()
+    await expect(win.getByRole('alert')).toBeVisible()
+    await expect(button(/^First$/)).toBeVisible()
+    await expect(second).toHaveCount(0)
   } finally {
     await quit(app)
   }

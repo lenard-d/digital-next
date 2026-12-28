@@ -8,7 +8,7 @@ import './notes.css'
 
 type Props = { snapshot: Snapshot; view: View; size: { w: number; h: number }; running: boolean }
 // `before` holds the notes that an edit starts from. The core refuses the edit if they changed since.
-type Drag = { index: number; start: Pt; arrow: boolean; preview?: Note }
+type Drag = { before: Note[]; index: number; start: Pt; arrow: boolean; preview?: Note }
 
 export function CircuitNotes({ snapshot, view, size, running }: Props): React.JSX.Element | null {
   const notes = snapshot.notes ?? []
@@ -32,7 +32,7 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
     }
   }
 
-  function replace(index: number, note: Note, before = notes): void {
+  function replace(index: number, note: Note, before: Note[]): void {
     const next = before.slice()
     next[index] = note
     void save(next, before)
@@ -55,7 +55,7 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
         if (e.button !== 0) return
         moved.current = false
         e.currentTarget.setPointerCapture(e.pointerId)
-        setDrag({ index, arrow, start: { x: e.clientX, y: e.clientY } })
+        setDrag({ before: notes, index, arrow, start: { x: e.clientX, y: e.clientY } })
       },
       onPointerMove: (e) => {
         if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return
@@ -63,13 +63,13 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
         const dy = e.clientY - drag.start.y
         if (!moved.current && Math.hypot(dx, dy) < 4) return
         moved.current = true
-        const note = notes[drag.index]
+        const note = drag.before[drag.index]
         const base = drag.arrow && note.arrow ? note.arrow : note
         const p = world(left(base) + dx, top(base) + dy)
         setDrag({ ...drag, preview: drag.arrow ? { ...note, arrow: p } : { ...note, ...p } })
       },
       onPointerUp: () => {
-        if (drag?.preview) replace(drag.index, drag.preview)
+        if (drag?.preview) replace(drag.index, drag.preview, drag.before)
         setDrag(undefined)
       },
       onLostPointerCapture: () => setDrag(undefined),
