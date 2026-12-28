@@ -225,12 +225,10 @@ public final class Sidecar {
         });
         handlers.put("doc.tidy", p -> {
             DocumentSession d = editable(p);
-            if (d.getVersion() != p.getInt("version"))
-                return JSONObject.NULL;
             try {
                 TidyLayout layout = TidyLayout.plan(d.getCircuit(), selection(p), p.getString("label"));
                 if (layout == null)
-                    return JSONObject.NULL;
+                    return snapshot(d).put("unchanged", true);
                 d.modify(layout);
                 return snapshot(d);
             } catch (PinException unsafe) {

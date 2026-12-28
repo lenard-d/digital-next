@@ -42,6 +42,8 @@ export type Snapshot = {
   locked: boolean
   elements: ElementInfo[]
   wires: WireInfo[]
+  /** Tidy found nothing to improve. */
+  unchanged?: boolean
 }
 
 export type SimFrame = {

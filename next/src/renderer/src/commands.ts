@@ -114,10 +114,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'selectAll': return selectAll()
     case 'tidy':
       if (!d || d.sim || d.snapshot.locked) return
-      return run(edit('doc.tidy', {
-        ...d.selection, version: d.snapshot.version, label: t('tidy'), unsafe: t('tidyUnsafe'),
-      }, { elements: d.selection.elements, wires: [] }, d).then(snapshot => {
-        if (!snapshot) toast(t('tidyUnchanged'))
+      return run(edit('doc.tidy', { ...d.selection, label: t('tidy'), unsafe: t('tidyUnsafe') }, undefined, d).then(snapshot => {
+        if (snapshot?.unchanged) toast(t('tidyUnchanged'))
       }))
     case 'rotate':
       if (useInsert.getState().floating) return run(rotateFloating())
