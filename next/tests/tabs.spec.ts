@@ -82,6 +82,7 @@ test('⌘W does not close the tab behind an open sheet', async () => {
     await expect(win.getByRole('dialog')).toHaveCount(0)
   }
   // The command palette is no such sheet.
+  await command(app, 'undo') // an unchanged circuit closes without a question
   await command(app, 'commandPalette')
   await win.getByRole('option', { name: /^(Close Tab|Tab schließen)/ }).click()
   await expect(tabs).toHaveCount(1)
