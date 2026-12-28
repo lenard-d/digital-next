@@ -38,6 +38,8 @@ final class SubcircuitWiring {
     private final Set<Net> retained = new HashSet<>();
     private int count;
     private int existingParts;
+    private final Set<Vector> coveredPins = new HashSet<>();
+    private final List<Rectangle2D> bodies = new ArrayList<>();
 
     SubcircuitWiring(Circuit circuit, ShapeFactory shapes) {
         this.circuit = circuit;
@@ -46,11 +48,26 @@ final class SubcircuitWiring {
 
     void markExistingParts() {
         existingParts = circuit.getElements().size();
+        for (VisualElement part : circuit.getElements()) {
+            GraphicMinMax box = part.getMinMax(false);
+            if (box.getMin() == null)
+                continue;
+            // Leave room at the edges for wires to meet the pins.
+            int width = box.getMax().x - box.getMin().x;
+            int height = box.getMax().y - box.getMin().y;
+            if (width > 8 && height > 8)
+                bodies.add(new Rectangle2D.Double(box.getMin().x + 4, box.getMin().y + 4, width - 8, height - 8));
+        }
     }
 
     void start() {
         original.clear();
         original.addAll(circuit.getWires());
+        coveredPins.clear();
+        for (VisualElement part : circuit.getElements().subList(0, existingParts))
+            for (Pin pin : part.getPins())
+                if (covered(pin.getPos()))
+                    coveredPins.add(pin.getPos());
         retained.addAll(expected.keySet());
         count = circuit.getElements().size();
     }
@@ -177,7 +194,20 @@ final class SubcircuitWiring {
             circuit.getWires().add(new Wire(a, b));
     }
 
+    private boolean covered(Vector pos) {
+        for (Wire wire : circuit.getWires())
+            if (!pos.equals(wire.p1) && !pos.equals(wire.p2)
+                    && Line2D.ptSegDistSq(wire.p1.x, wire.p1.y, wire.p2.x, wire.p2.y, pos.x, pos.y) < 1)
+                return true;
+        return false;
+    }
+
     boolean valid() {
+        // Check only the appended segments before Digital merges them with existing wires.
+        for (Wire wire : circuit.getWires().subList(original.size(), circuit.getWires().size()))
+            for (Rectangle2D body : bodies)
+                if (body.intersectsLine(wire.p1.x, wire.p1.y, wire.p2.x, wire.p2.y))
+                    return false;
         circuit.elementsMoved();
         NetList actual;
         try {
@@ -192,14 +222,10 @@ final class SubcircuitWiring {
                 return false;
         }
         // Drawing from a pin in the middle of another wire would join the two nets.
-        for (VisualElement part : circuit.getElements().subList(existingParts, circuit.getElements().size()))
-            for (Pin pin : part.getPins()) {
-                Vector pos = pin.getPos();
-                for (Wire wire : circuit.getWires())
-                    if (!pos.equals(wire.p1) && !pos.equals(wire.p2)
-                            && Line2D.ptSegDistSq(wire.p1.x, wire.p1.y, wire.p2.x, wire.p2.y, pos.x, pos.y) < 1)
-                        return false;
-            }
+        for (int i = 0; i < circuit.getElements().size(); i++)
+            for (Pin pin : circuit.getElements().get(i).getPins())
+                if ((i >= existingParts || !coveredPins.contains(pin.getPos())) && covered(pin.getPos()))
+                    return false;
         for (Vector p : unused)
             if (actual.getNetOfPos(p) != null)
                 return false;

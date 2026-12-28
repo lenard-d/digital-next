@@ -16,6 +16,7 @@ import junit.framework.TestCase;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.PrintStream;
@@ -894,6 +895,37 @@ public class SidecarTest extends TestCase {
         } finally {
             assertTrue(folder.setWritable(true));
         }
+    }
+
+    public void testExtractAvoidsExistingFlipFlops() throws Exception {
+        Circuit parent = extractPart(new File("src/main/dig/test/CounterWithTest.dig"), 3);
+        assertNoWireInside(parent, new Rectangle2D.Double(604, 180, 52, 40));
+        assertNoWireInside(parent, new Rectangle2D.Double(604, 280, 52, 40));
+    }
+
+    public void testExtractAvoidsExistingPowerSupplyWithBothPinsOnLeft() throws Exception {
+        Circuit parent = extractPart(new File(Resources.getRoot(), "dig/test/power/power.dig"), 1);
+        assertNoWireInside(parent, new Rectangle2D.Double(404, 316, 48, 28));
+    }
+
+    private void assertNoWireInside(Circuit parent, Rectangle2D body) {
+        for (Wire wire : parent.getWires())
+            assertFalse(body.intersectsLine(wire.p1.x, wire.p1.y, wire.p2.x, wire.p2.y));
+    }
+
+    public void testExtractAvoidsExistingUnusedOutput() throws Exception {
+        Circuit parent = extractPart(new File(Resources.getRoot(), "dig/backtrack/dif.dig"), 3);
+        Vector unusedQ = new Vector(440, 280);
+        for (Wire wire : parent.getWires())
+            assertFalse(wire.isPosOnWire(unusedQ));
+    }
+
+    private Circuit extractPart(File source, int index) throws Exception {
+        File file = new File(Files.createTempDirectory("route").toFile(), "Parent.dig");
+        Files.copy(source.toPath(), file.toPath());
+        DocumentSession doc = new DocumentSession(1, file);
+        new ExtractSubcircuit(doc, new ItemSelection(new int[]{index}, new int[0])).create("Logic");
+        return doc.getCircuit();
     }
 
     public void testExtractAvoidsPinInMiddleOfWire() {
