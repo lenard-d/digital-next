@@ -102,6 +102,7 @@ export function CompareSheet() {
       <div className="compare-list">
         {!result.changes.length && <p role="status">{t('diffSame')}</p>}
         {result.incomplete && <p>{t('diffIncomplete')}</p>}
+        {!!result.changes.length && <p>{t('diffAmbiguous')}</p>}
         {result.changes.map(change => {
           const item = change.after ?? change.before
           return <button key={`${item?.type}-${change.before?.index}-${change.after?.index}`} className={change.kind}
@@ -110,7 +111,6 @@ export function CompareSheet() {
             {change.details.map((detail, i) => <div key={i}>{detailText(detail, result.names)}</div>)}
           </button>
         })}
-        {!!result.changes.length && <p className="muted small">{t('diffAmbiguous')}</p>}
       </div>
       <Diagram result={result} side="before" focus={focus} />
       <Diagram result={result} side="after" focus={focus} />

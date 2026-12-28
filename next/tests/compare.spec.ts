@@ -25,7 +25,9 @@ test('compare an auto-saved move with the opened version and jump to it', async 
       await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value }, theme)
       await win.screenshot({ path: `test-results/compare-${theme}.png` })
     }
-    await expect(sheet).toContainText(/Identical parts without a label|Gleiche Bauteile ohne Label/)
+    // The hint is above the list, so a long list does not hide it.
+    const hint = (await sheet.getByText(/Identical parts without a label|Gleiche Bauteile ohne Label/).boundingBox())!
+    expect(hint.y).toBeLessThan((await sheet.locator('.compare-list button').first().boundingBox())!.y)
     await sheet.locator('button.diffMoved').first().press('Enter')
     await expect(diagrams.first()).not.toHaveAttribute('viewBox', overview!)
     await win.keyboard.press('Escape')
