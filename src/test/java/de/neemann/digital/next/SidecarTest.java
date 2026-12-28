@@ -60,23 +60,43 @@ public class SidecarTest extends TestCase {
         return o;
     }
 
-    public void testComparisonReadsSavedBytesWithoutChangingHistoryOrFiles() throws Exception {
+    public void testComparisonWithOpenedVersionChangesNothing() throws Exception {
         File file = new File(Files.createTempDirectory("compare").toFile(), "example.dig");
         int doc = call("doc.new", p()).getInt("docId");
         JSONObject target = p("docId", doc);
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
         call("doc.save", p("docId", doc, "path", file.getPath()));
         byte[] original = Files.readAllBytes(file.toPath());
+        doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        target = p("docId", doc);
         call("doc.insertElement", p("docId", doc, "name", "Out", "x", 100, "y", 0));
         JSONObject other = call("doc.compare", p("docId", doc, "path", file.getPath()));
         assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
-        Files.writeString(file.toPath(), "external change");
-        JSONObject saved = call("doc.compare", target);
-        assertTrue(other.similar(saved));
-        assertEquals(1, saved.getJSONObject("before").getJSONArray("elements").length());
-        assertEquals(2, saved.getJSONObject("after").getJSONArray("elements").length());
-        assertEquals("external change", Files.readString(file.toPath()));
-        assertFalse(call("doc.undo", target).getBoolean("modified"));
+        // Auto save writes each change at once. The comparison still starts from the opened version.
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        byte[] saved = Files.readAllBytes(file.toPath());
+        JSONObject opened = call("doc.compare", target);
+        assertTrue(other.similar(opened));
+        assertEquals(1, opened.getJSONObject("before").getJSONArray("elements").length());
+        assertEquals(2, opened.getJSONObject("after").getJSONArray("elements").length());
+        assertTrue(opened.getJSONObject("names").has("Label"));
+        assertTrue(Arrays.equals(saved, Files.readAllBytes(file.toPath())));
+        assertEquals(1, call("doc.undo", target).getJSONArray("elements").length());
+    }
+
+    public void testComparisonWithMissingPart() throws Exception {
+        File file = new File(Files.createTempDirectory("compare").toFile(), "other.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
+        Files.writeString(file.toPath(), "<circuit><version>2</version><attributes/><visualElements>"
+                + "<visualElement><elementName>Missing.dig</elementName><elementAttributes><entry><string>Label</string>"
+                + "<string>M</string></entry></elementAttributes><pos x=\"100\" y=\"0\"/></visualElement>"
+                + "</visualElements><wires/></circuit>");
+        JSONObject result = call("doc.compare", p("docId", doc, "path", file.getPath()));
+        assertTrue(result.getBoolean("incomplete"));
+        JSONObject part = result.getJSONObject("before").getJSONArray("elements").getJSONObject(0);
+        assertEquals("M", part.getJSONObject("values").getString("Label"));
+        assertEquals(1, result.getJSONObject("after").getJSONArray("elements").length());
     }
 
     public void testReplacementAfterUndoNeedsSave() throws Exception {

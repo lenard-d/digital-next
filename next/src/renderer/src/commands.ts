@@ -52,7 +52,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'save': return void run(save())
     case 'saveAs': return void run(save(d, true))
     case 'autoSave': return run(setAutoSave(!st.autoSave))
-    case 'compareSaved':
+    case 'compareOpened':
     case 'compareFile':
       if (d && !d.sim) run(compareCircuit(d, id))
       return

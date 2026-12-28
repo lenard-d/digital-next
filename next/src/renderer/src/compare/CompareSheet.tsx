@@ -5,27 +5,28 @@ import { core, dn } from '../api'
 import { circuitBox } from '../canvas/geometry'
 import type { Box, ElementInfo, WireInfo } from '../protocol'
 import { toast, type DocState } from '../store'
-import { compare, type Difference } from './diff'
+import { compare, type Detail, type Difference } from './diff'
 import './compare.css'
 
 type Drawing = { elements: (ElementInfo & { values: Record<string, unknown> })[]; wires: WireInfo[] }
 type Pair = { before: Drawing; after: Drawing }
-type Result = Pair & { title: string; changes: Difference[] }
+type Answer = Pair & { names: Record<string, string>; incomplete: boolean }
+type Result = Answer & { title: string; changes: Difference[] }
 const useComparison = create<{ result: Result | null }>(() => ({ result: null }))
 const close = (): void => useComparison.setState({ result: null })
 const symbols = { diffAdded: '+', diffRemoved: '−', diffChanged: 'Δ', diffMoved: '↔' }
 
-export async function compareCircuit(doc: DocState, mode: 'compareSaved' | 'compareFile'): Promise<void> {
+export async function compareCircuit(doc: DocState, mode: 'compareOpened' | 'compareFile'): Promise<void> {
   let path: string | undefined
   if (mode === 'compareFile') {
     const paths: string[] = await dn.openDialog({ filters: [{ name: 'Digital', extensions: ['dig'] }] })
     if (!paths.length) return
     path = paths[0]
-  } else if (!doc.snapshot.file) {
-    toast(t('diffSaveFirst'))
+  } else if (!doc.snapshot.canRevert) {
+    toast(t('diffNoOpened'))
     return
   }
-  const pair = await core<Pair>('doc.compare', { docId: doc.id, path })
+  const pair = await core<Answer>('doc.compare', { docId: doc.id, path })
   const title = path?.split(/[\\/]/).pop() ?? t('diffBaseline')
   useComparison.setState({ result: { ...pair, title, changes: compare(pair.before, pair.after) } })
 }
@@ -68,6 +69,15 @@ function Diagram({ result, side, focus }: { result: Result; side: keyof Pair; fo
   </section>
 }
 
+/** Long values, for example a test table, do not fit into the list. */
+const isLong = (value = ''): boolean => value.length > 60 || value.includes('\n')
+
+function detailText({ key, before, after }: Detail, names: Record<string, string>): string {
+  if (key === undefined) return [before, after].filter((pos) => pos !== undefined).map((pos) => `(${pos})`).join(' → ')
+  const name = names[key] ?? key
+  return isLong(before) || isLong(after) ? `${name}: ${t('diffLongValue')}` : `${name}: ${before || '∅'} → ${after || '∅'}`
+}
+
 function wireCoords({ x1, x2, y1, y2 }: WireInfo) {
   return { x1, x2, y1, y2 }
 }
@@ -91,14 +101,16 @@ export function CompareSheet() {
     <div className="compare-body">
       <div className="compare-list">
         {!result.changes.length && <p role="status">{t('diffSame')}</p>}
+        {result.incomplete && <p>{t('diffIncomplete')}</p>}
         {result.changes.map(change => {
           const item = change.after ?? change.before
           return <button key={`${item?.type}-${change.before?.index}-${change.after?.index}`} className={change.kind}
             aria-pressed={change === focus} onClick={() => setFocus(change)}>
             <strong>{symbols[change.kind]} {t(change.kind)}</strong> {item?.name || t('diffWire')} {item?.values.Label}
-            {change.details.map((detail, i) => <div key={i}>{detail}</div>)}
+            {change.details.map((detail, i) => <div key={i}>{detailText(detail, result.names)}</div>)}
           </button>
         })}
+        {!!result.changes.length && <p className="muted small">{t('diffAmbiguous')}</p>}
       </div>
       <Diagram result={result} side="before" focus={focus} />
       <Diagram result={result} side="after" focus={focus} />

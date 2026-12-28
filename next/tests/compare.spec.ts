@@ -4,18 +4,19 @@ import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { clickElement, command, elementIndex, launch, quit } from './app'
 
-test('compare a move, jump to it and close without saving', async () => {
+test('compare an auto-saved move with the opened version and jump to it', async () => {
   const file = resolve(mkdtempSync(resolve(tmpdir(), 'dn-compare-')), 'majority.dig')
   copyFileSync(resolve(__dirname, '../../docs/demo/Mehrheit.dig'), file)
   const original = readFileSync(file, 'utf8')
   const { app, win } = await launch()
   try {
-    await command(app, 'autoSave')
     await command(app, 'openPath', file)
     await clickElement(win, await elementIndex(win, 'And'))
     await win.keyboard.press('ArrowRight')
-    await expect(win.locator('.tab.active')).toHaveClass(/modified/)
-    await command(app, 'compareSaved')
+    // Auto save is on, as it is for a new user. The opened version is still there to compare with.
+    await expect.poll(() => readFileSync(file, 'utf8')).not.toBe(original)
+    const saved = readFileSync(file, 'utf8')
+    await command(app, 'compareOpened')
     const sheet = win.locator('dialog.comparison')
     const diagrams = sheet.locator('svg.drawing')
     await expect(diagrams).toHaveCount(2)
@@ -24,13 +25,12 @@ test('compare a move, jump to it and close without saving', async () => {
       await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value }, theme)
       await win.screenshot({ path: `test-results/compare-${theme}.png` })
     }
+    await expect(sheet).toContainText(/Identical parts without a label|Gleiche Bauteile ohne Label/)
     await sheet.locator('button.diffMoved').first().press('Enter')
     await expect(diagrams.first()).not.toHaveAttribute('viewBox', overview!)
     await win.keyboard.press('Escape')
     await expect(sheet).toHaveCount(0)
-    expect(readFileSync(file, 'utf8')).toBe(original)
-    await command(app, 'undo')
-    await expect(win.locator('.tab.active')).not.toHaveClass(/modified/)
+    expect(readFileSync(file, 'utf8')).toBe(saved)
   } finally {
     await quit(app)
   }

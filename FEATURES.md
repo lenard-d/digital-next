@@ -32,7 +32,7 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 
 ## Dateien
 
-**Vergleichen.** Unter Ablage den letzten Speicherstand oder eine zweite Datei wählen. Die Liste zeigt Bauteile, Leitungen, Positionen und geänderte Eigenschaften. Ein Klick zeigt die Stelle in beiden Zeichnungen. Der Vergleich schreibt keine Datei. Gleiche Bauteile ohne eindeutige Namen können mehrdeutig sein.
+**Vergleichen.** Unter Ablage die geöffnete Version oder eine zweite Datei wählen. Die Liste zeigt Bauteile, Leitungen, Positionen und geänderte Eigenschaften. Ein Klick zeigt die Stelle in beiden Zeichnungen. Der Vergleich schreibt keine Datei. Gleiche Bauteile ohne Label können verwechselt werden.
 
 | Funktion (Original) | Status | Digital Next |
 |---|---|---|
