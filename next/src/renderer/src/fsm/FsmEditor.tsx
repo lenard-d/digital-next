@@ -300,6 +300,7 @@ function Field({ label, value, onCommit, mono, autoFocus }: { label: string; val
       <input
         className={mono ? 'mono' : undefined}
         value={draft.text}
+        readOnly={draft.readOnly}
         spellCheck={false}
         autoFocus={autoFocus}
         onFocus={(e) => autoFocus && e.target.select()}

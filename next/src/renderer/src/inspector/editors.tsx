@@ -70,6 +70,7 @@ function NumberEditor({ id, a, onChange }: Props): React.JSX.Element {
         id={id}
         type="number"
         value={draft.text}
+        readOnly={draft.readOnly}
         min={a.min}
         max={a.max}
         list={listId}
@@ -98,6 +99,7 @@ function TextEditor({ id, a, onChange }: Props): React.JSX.Element {
     <input
       id={id}
       value={draft.text}
+      readOnly={draft.readOnly}
       spellCheck={false}
       disabled={!a.enabled}
       onChange={(e) => draft.type(e.target.value)}
@@ -118,6 +120,7 @@ function AreaEditor({ id, a, onChange, rows, code }: Props & { rows: number; cod
       className={code ? 'code' : undefined}
       rows={rows}
       value={draft.text}
+      readOnly={draft.readOnly}
       spellCheck={false}
       disabled={!a.enabled}
       onChange={(e) => draft.type(e.target.value)}
@@ -155,6 +158,7 @@ function DataEditor({ id, a, onChange }: Props): React.JSX.Element {
       className="code"
       rows={6}
       value={draft.text}
+      readOnly={draft.readOnly}
       aria-invalid={error}
       spellCheck={false}
       onChange={(e) => draft.type(e.target.value)}
@@ -197,7 +201,7 @@ function FileEditor({ id, a, onChange }: Props): React.JSX.Element {
   const draft = useTextDraft(String(a.value ?? ''), onChange)
   return (
     <div className="file-editor">
-      <input id={id} value={draft.text} spellCheck={false} onChange={(e) => draft.type(e.target.value)} onBlur={() => void draft.send()} />
+      <input id={id} value={draft.text} readOnly={draft.readOnly} spellCheck={false} onChange={(e) => draft.type(e.target.value)} onBlur={() => void draft.send()} />
       <button
         type="button"
         onClick={async () => {

@@ -43,11 +43,11 @@ it('cuts the selected part when an earlier edit is answered late', async () => {
   const answer = holdAnswer(circuit(2))
   const text = edit('doc.setAttrs', { element: 0, values: { Label: 'New' } })
   select(B)
-  vi.mocked(core).mockResolvedValueOnce({ text: 'part' }).mockResolvedValue(circuit(3))
+  vi.mocked(core).mockResolvedValueOnce({ text: 'part', version: 2 }).mockResolvedValue(circuit(3))
   const cut = copySelection(true)
   answer()
   await Promise.all([text, cut])
-  expect(core).toHaveBeenLastCalledWith('doc.delete', { docId: 1, version: 1, elements: [1], wires: [] })
+  expect(core).toHaveBeenLastCalledWith('doc.delete', { docId: 1, version: 1, copied: 2, elements: [1], wires: [] })
 })
 
 it('selects nothing after a revert, because the numbers of the parts are new', async () => {

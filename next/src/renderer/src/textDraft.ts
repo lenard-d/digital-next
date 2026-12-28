@@ -1,4 +1,5 @@
 import { useLayoutEffect, useReducer, useState } from 'react'
+import { activeTabCloses, useStore } from './store'
 
 /** False if the text was refused. A promise if the core has to answer first. */
 export type Accepted = boolean | Promise<boolean>
@@ -44,7 +45,13 @@ export class TextDraft {
     }
   }
 
+  /** True while the tab of the field is about to close. The close has already sent the text, so newer text would be lost. */
+  get readOnly(): boolean {
+    return activeTabCloses(useStore.getState())
+  }
+
   type(text: string): void {
+    if (this.readOnly) return
     this.typed = true
     this.text = text
     this.changed()
@@ -96,6 +103,7 @@ export class TextDraft {
 export function useTextDraft(value: string, onSend: (text: string) => Accepted): TextDraft {
   const [, render] = useReducer((n: number) => n + 1, 0)
   const [draft] = useState(() => new TextDraft(value, render))
+  useStore(activeTabCloses) // draws the field again when it becomes read-only
   useLayoutEffect(() => {
     draft.onSend = onSend
   })
