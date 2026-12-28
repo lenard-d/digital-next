@@ -1,0 +1,20 @@
+.rename-sheet p {
+  margin: 0;
+}
+.rename-info,
+.rename-files {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.rename-sheet .error {
+  color: var(--danger);
+}
+.rename-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 140px;
+  overflow-y: auto;
+}

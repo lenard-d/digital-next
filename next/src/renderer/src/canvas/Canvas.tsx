@@ -455,6 +455,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       ? [
           ...(el?.file ? [{ id: 'openPath:' + el.file, label: t('openSubcircuit') }, { id: '-', label: '' }] : []),
           { id: 'rotate', label: t('rotate') },
+          ...(el && sel.elements.length === 1 && hasSignal(el) ? [{ id: 'renameSignal', label: t('renameSignal') }] : []),
           { id: 'duplicate', label: t('duplicate') },
           { id: 'copy', label: t('copy') },
           { id: 'cut', label: t('cut') },
@@ -682,6 +683,9 @@ function SelectionMarks({ elements, wires, sel, hidden }: { elements: ElementInf
     </g>
   )
 }
+
+/** Test cases have a label, but no signal. */
+const hasSignal = (e: ElementInfo): boolean => e.name === 'Tunnel' || (!!e.label && e.pins.length > 0)
 
 type Rubber = { i: number; x1: number; y1: number; x2: number; y2: number }
 

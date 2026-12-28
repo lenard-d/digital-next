@@ -23,6 +23,7 @@ export function useMenuSync(): void {
         undo: (editable && !!d?.snapshot.canUndo) || !!m?.fsm.canUndo, redo: (editable && !!d?.snapshot.canRedo) || !!m?.fsm.canRedo,
         cut: editable && sel, copy: has && sel, paste: editable, duplicate: editable && sel, delete: editable && sel,
         selectAll: editable, rotate: editable && (sel || !!useInsert.getState().floating), find: has,
+        renameSignal: editable && d.selection.elements.length === 1,
         circuitSettings: editable,
         zoomIn: has, zoomOut: has, fit: has || !!m, actualSize: has,
         simStart: has && !sim, simMicro: has && !sim, simStop: sim,
