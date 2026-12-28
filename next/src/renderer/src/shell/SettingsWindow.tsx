@@ -47,14 +47,16 @@ export function SettingsWindow({ page: first }: { page: Page }): React.JSX.Eleme
     core<AttrsResult>(`${kind}.get`).then(setData)
   }, [kind])
 
-  const apply = async (key: string, value: unknown): Promise<void> => {
+  const apply = async (key: string, value: unknown): Promise<boolean> => {
     try {
       const r = await core<{ restart: boolean }>(`${kind}.set`, { values: { [key]: value } })
       setNote(r.restart ? t('settingsRestart') : null)
       setData(await core<AttrsResult>(`${kind}.get`))
       await dn.settingsChanged()
+      return true
     } catch (e) {
       setNote((e as Error).message)
+      return false
     }
   }
 
@@ -75,13 +77,13 @@ export function SettingsWindow({ page: first }: { page: Page }): React.JSX.Eleme
           <div key={a.key} className={['setting', a.type === 'bool' ? 'bool' : '', a.enabled ? '' : 'disabled'].join(' ')} title={a.description}>
             {a.type === 'bool' ? (
               <>
-                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => void apply(a.key, v)} />
+                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => apply(a.key, v)} />
                 <label htmlFor={`s-${a.key}`}>{a.name}</label>
               </>
             ) : (
               <>
                 <label htmlFor={`s-${a.key}`}>{a.name}</label>
-                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => void apply(a.key, v)} />
+                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => apply(a.key, v)} />
               </>
             )}
           </div>

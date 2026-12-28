@@ -38,6 +38,9 @@ public final class FsmSessions {
 
     private static final class Session {
         private FSM fsm;
+        private int version;
+        /** The version that last removed or replaced states or transitions; older indices are refused. */
+        private int numbering;
         private File file;
         /** Modification time and size of the file when it was loaded or saved. */
         private long stamp;
@@ -51,6 +54,12 @@ public final class FsmSessions {
 
         private boolean isModified() throws IOException {
             return !xml(fsm).equals(saved);
+        }
+
+        private void changed(boolean renumbered) {
+            version++;
+            if (renumbered)
+                numbering = version;
         }
     }
 
@@ -99,6 +108,7 @@ public final class FsmSessions {
             if (s.opened != null) {
                 f.checkpoint(s);
                 s.fsm = fromXml(s.opened);
+                s.changed(true);
             }
             return f.describe(p.getInt(ID));
         });
@@ -108,8 +118,12 @@ public final class FsmSessions {
         });
         handlers.put("fsm.edit", p -> {
             Session s = f.get(p);
+            String op = p.getString("op");
+            if (!op.equals("addState") && p.has("version") && p.getInt("version") < s.numbering)
+                return Sidecar.outdated();
             f.checkpoint(s);
             f.apply(s, p);
+            s.changed(op.startsWith("remove"));
             return f.describe(p.getInt(ID));
         });
         handlers.put("fsm.undo", p -> {
@@ -117,6 +131,7 @@ public final class FsmSessions {
             if (!s.undo.isEmpty()) {
                 s.redo.add(xml(s.fsm));
                 s.fsm = fromXml(s.undo.remove(s.undo.size() - 1));
+                s.changed(true);
             }
             return f.describe(p.getInt(ID));
         });
@@ -125,6 +140,7 @@ public final class FsmSessions {
             if (!s.redo.isEmpty()) {
                 s.undo.add(xml(s.fsm));
                 s.fsm = fromXml(s.redo.remove(s.redo.size() - 1));
+                s.changed(true);
             }
             return f.describe(p.getInt(ID));
         });
@@ -276,6 +292,8 @@ public final class FsmSessions {
                     .put("y", t.getPos().getYFloat()));
         return new JSONObject()
                 .put(ID, id)
+                .put("version", s.version)
+                .put("numbering", s.numbering)
                 .put("file", s.file == null ? JSONObject.NULL : s.file.getPath())
                 .put("modified", s.isModified())
                 .put("canUndo", !s.undo.isEmpty())

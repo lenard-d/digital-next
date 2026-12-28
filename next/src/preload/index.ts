@@ -29,6 +29,8 @@ const api = {
   openDialog: (opts?: unknown) => ipcRenderer.invoke('dialog:open', opts),
   saveDialog: (opts?: unknown) => ipcRenderer.invoke('dialog:save', opts),
   unsavedDialog: (name: string) => ipcRenderer.invoke('dialog:unsaved', name),
+  /** Asks if a tab closes without the invalid text in a field. */
+  refusedTextDialog: (): Promise<boolean> => ipcRenderer.invoke('dialog:refused-text'),
   contextMenu: (items: { id: string; label: string; enabled?: boolean }[]) => ipcRenderer.invoke('menu:context', items),
   editText: (cmd: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll') => ipcRenderer.invoke('edit:text', cmd),
   openSettings: (page?: 'general' | 'svg') => ipcRenderer.invoke('settings:open', page),

@@ -379,7 +379,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
         }
         break
       case 'move':
-        if (g.dx !== 0 || g.dy !== 0) run(edit('doc.move', { ...doc.selection, dx: g.dx, dy: g.dy }, doc.selection))
+        if (g.dx !== 0 || g.dy !== 0) run(edit('doc.move', { ...doc.selection, dx: g.dx, dy: g.dy }))
         break
       case 'wire': {
         if (!g.chained) {

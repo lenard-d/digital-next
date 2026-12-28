@@ -152,6 +152,84 @@ public class SidecarTest extends TestCase {
         assertFalse(call("doc.insertElement", p("docId", fresh, "name", "And", "x", 0, "y", 0)).getBoolean("canRevert"));
     }
 
+    /** A part number from before a delete, undo, revert or reorder can mean another part, so the core refuses it. */
+    public void testRefusesOldPartNumbers() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-numbers").toFile(), "a.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 100));
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        call("doc.close", p("docId", doc));
+        JSONObject s = call("doc.open", p("path", file.getPath()));
+        doc = s.getInt("docId");
+        JSONArray first = new JSONArray().put(0);
+
+        // A label or a move changes no numbers, so the earlier version is still good.
+        int start = s.getInt("version");
+        call("doc.setAttrs", p("docId", doc, "version", start, "element", 0, "values", p("Label", "A")));
+        call("doc.move", p("docId", doc, "version", start, "elements", first, "dx", 20));
+        s = call("doc.setAttrs", p("docId", doc, "version", start, "element", 1, "values", p("Label", "B")));
+        assertEquals("B", s.getJSONArray("elements").getJSONObject(1).getString("label"));
+
+        s = checkRenumbers(s, "doc.delete", p("elements", first));
+        assertEquals(1, s.getJSONArray("elements").length());
+        s = checkRenumbers(s, "doc.undo", p());
+        s = checkRenumbers(s, "edit.setOrder", p("kind", "inputs", "names", new JSONArray().put("B").put("A")));
+        s = checkRenumbers(s, "doc.undo", p());
+        s = checkRenumbers(s, "doc.redo", p());
+        s = checkRenumbers(s, "doc.revert", p());
+        assertEquals(2, s.getJSONArray("elements").length());
+    }
+
+    /** The clipboard can take a moment. If the circuit changes until then, Cut would delete something that it did not copy. */
+    public void testCutDeletesOnlyWhatItCopied() {
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject s = call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,100],[100,100]]")));
+        int shown = s.getInt("version");
+        JSONArray wires = new JSONArray().put(0);
+        JSONObject copy = call("doc.copy", p("docId", doc, "version", shown, "wires", wires));
+        s = call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[100,100],[200,100]]")));
+        assertEquals("one longer wire", 1, s.getJSONArray("wires").length());
+
+        JSONObject cut = p("docId", doc, "version", shown, "wires", wires, "copied", copy.optInt("version"));
+        assertTrue(call("doc.delete", cut).optBoolean("outdated"));
+        assertEquals(1, call("doc.snapshot", p("docId", doc)).getJSONArray("wires").length());
+
+        // Copy can come after an edit that the interface does not show yet. Nothing changed after the copy, so Cut deletes.
+        copy = call("doc.copy", p("docId", doc, "version", shown, "wires", wires));
+        assertEquals(0, call("doc.delete", cut.put("copied", copy.getInt("version"))).getJSONArray("wires").length());
+    }
+
+    /** Runs a change that renumbers parts. After it, requests with the version before are refused. */
+    private JSONObject checkRenumbers(JSONObject before, String method, JSONObject params) {
+        int doc = before.getInt("docId");
+        int old = before.getInt("version");
+        JSONArray first = new JSONArray().put(0);
+        JSONObject after = call(method, params.put("docId", doc).put("version", old));
+        assertTrue(call("doc.setAttrs", p("docId", doc, "version", old, "element", 0, "values", p("Label", "X"))).optBoolean("outdated"));
+        assertTrue(call("doc.copy", p("docId", doc, "version", old, "elements", first)).optBoolean("outdated"));
+        assertTrue(call("doc.delete", p("docId", doc, "version", old, "elements", first)).optBoolean("outdated"));
+        assertEquals(method, after.getInt("version"), call("doc.snapshot", p("docId", doc)).getInt("version"));
+        return after;
+    }
+
+    public void testRefusesOldStateNumbers() {
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0));
+        int old = call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 100, "y", 0)).getInt("version");
+        old = checkRenumbersStates(old, "fsm.edit", p("fsmId", fsm, "op", "removeState", "index", 0, "version", old));
+        old = checkRenumbersStates(old, "fsm.undo", p("fsmId", fsm));
+        checkRenumbersStates(old, "fsm.redo", p("fsmId", fsm));
+        // A new state needs no number.
+        assertEquals(2, call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0, "version", old)).getJSONArray("states").length());
+    }
+
+    private int checkRenumbersStates(int old, String method, JSONObject params) {
+        JSONObject after = call(method, params);
+        assertTrue(method, call("fsm.edit", p("fsmId", params.getInt("fsmId"), "op", "updateState", "index", 0, "name", "X", "version", old)).optBoolean("outdated"));
+        return after.getInt("version");
+    }
+
     public void testRevertStateMachineToOpenedVersion() throws Exception {
         File file = new File(Files.createTempDirectory("dn-revert").toFile(), "a.fsm");
         int m = call("fsm.new", p()).getInt("fsmId");
