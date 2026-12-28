@@ -1,7 +1,7 @@
 import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
 import {
-  applySnapshot, edit,
+  applySnapshot, edit, extractSubcircuit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
   revertToOpened, runTests, save, selectAll, copiedParts, settled, simCall, startSim, stopSim, undo,
 } from './actions'
@@ -132,9 +132,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           title: t('extract'),
           label: t('extractName'),
           value: '',
-          onSubmit: (name) => void run(edit('doc.extract', {
-            name: name.trim(), revision: d.snapshot.revision, file: d.snapshot.file, ...d.selection,
-          }, undefined, d)),
+          onSubmit: (name) => run(extractSubcircuit(d, name)),
         },
       })
     case 'rotate':

@@ -45,6 +45,13 @@ async function loadLibrary(docId: number): Promise<void> {
   useStore.getState().setDoc(docId, () => ({ library }))
 }
 
+export async function extractSubcircuit(d: DocState, name: string): Promise<void> {
+  const result = await edit('doc.extract', {
+    name: name.trim(), revision: d.snapshot.revision, file: d.snapshot.file, ...d.selection,
+  }, undefined, d)
+  if (result) await loadLibrary(d.id)
+}
+
 export async function newDoc(): Promise<void> {
   const s = await core<Snapshot>('doc.new')
   useStore.getState().addDoc(s)
@@ -113,10 +120,7 @@ export async function edit(method: string, params: Record<string, unknown>, sele
       toast(t('editOutdated'), 'error')
       return null
     }
-    if (s) {
-      applySnapshot(s, selection)
-      if (method === 'doc.extract') await loadLibrary(d.id)
-    }
+    if (s) applySnapshot(s, selection)
     return s
   })
 }
