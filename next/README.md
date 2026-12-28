@@ -4,6 +4,21 @@ Desktop interface for the Digital logic simulator. Electron, React, TypeScript a
 Digital's unchanged Java core as a sidecar process behind. See [../PLAN.md](../PLAN.md),
 [../FEATURES.md](../FEATURES.md) and [../REDESIGN.md](../REDESIGN.md).
 
+## Create a subcircuit from a selection
+
+Save a copy of the circuit. Select the parts, run "Create subcircuit from selection" in the command
+palette and enter a new name. Digital Next writes the block beside the parent. Undo restores the
+parent in one step and keeps the new file.
+
+You can include logic, registers, counters, flip-flops, dual-port block RAM and existing subcircuits.
+Clocks stay in the parent because Digital treats a clock inside a block as an input. The editor lists
+the parts it kept, including inputs, outputs and tests. Existing labels can still connect wires through
+tunnels. The editor uses direct wires where it can verify the connections.
+
+Keep program memory, program counters, registers marked as probes and shared-bus RAM outside the
+selection. A nested block can read a shared bus if all its connections to that bus are inputs.
+The editor refuses to move a bidirectional connection or a driver of a shared bus across the boundary.
+
 ## Layout
 
 | Path | Owns |

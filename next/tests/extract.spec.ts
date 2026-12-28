@@ -159,3 +159,53 @@ test('a refused name stays in the dialog', async () => {
     await quit(app)
   }
 })
+
+test('extract a register bank and keep program memory in the processor', async () => {
+  const folder = mkdtempSync(resolve(tmpdir(), 'dn-bank-'))
+  cpSync(resolve(__dirname, '../../src/main/dig/processor'), folder, { recursive: true })
+  const { app, win } = await launch()
+  try {
+    await command(app, 'openPath', resolve(folder, 'Processor.dig'))
+    await clickElement(win, await elementIndex(win, 'Register.dig'))
+    await command(app, 'extract')
+    const input = win.locator('#dn-prompt')
+    await input.fill('Bank')
+    await input.press('Enter')
+    await expect.poll(() => elementIndex(win, 'Bank.dig')).toBeGreaterThanOrEqual(0)
+    expect(readFileSync(resolve(folder, 'Bank.dig'), 'utf8')).toContain('Register.dig')
+    await command(app, 'undo')
+    expect(await elementIndex(win, 'Register.dig')).toBe(1)
+    await clickElement(win, await elementIndex(win, 'ROM'))
+    await command(app, 'extract')
+    await input.fill('Program')
+    await input.press('Enter')
+    await expect(win.getByText(/The program uses|Das Programm nutzt/)).toBeVisible()
+    expect(existsSync(resolve(folder, 'Program.dig'))).toBe(false)
+  } finally {
+    await quit(app)
+  }
+})
+
+test('extract a counter while keeping its clock and tests in the parent', async () => {
+  const folder = mkdtempSync(resolve(tmpdir(), 'dn-counter-'))
+  const file = resolve(folder, 'Counter.dig')
+  copyFileSync(resolve(__dirname, '../../src/main/dig/test/CounterWithTest.dig'), file)
+  const { app, win } = await launch()
+  try {
+    await command(app, 'openPath', file)
+    await command(app, 'selectAll')
+    await command(app, 'extract')
+    const input = win.locator('#dn-prompt')
+    await input.fill('TwoBit')
+    await input.press('Enter')
+    await expect.poll(() => elementIndex(win, 'TwoBit.dig')).toBeGreaterThanOrEqual(0)
+    await expect(win.getByText(/Kept in the parent|In der Hauptschaltung geblieben/)).toBeVisible()
+    expect(await elementIndex(win, 'Clock')).toBeGreaterThanOrEqual(0)
+    expect(await elementIndex(win, 'Testcase')).toBeGreaterThanOrEqual(0)
+    expect(await elementIndex(win, 'JK_FF')).toBe(-1)
+    await command(app, 'undo')
+    expect(await elementIndex(win, 'JK_FF')).toBe(1)
+  } finally {
+    await quit(app)
+  }
+})
