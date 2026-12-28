@@ -1,4 +1,5 @@
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 
 /** Starts Digital Next in background mode: no Dock icon, no focus change. `env` adds test settings. */
@@ -78,4 +79,13 @@ export async function elementIndex(win: Page, name: string, label?: string): Pro
 export async function clickElement(win: Page, index: number): Promise<void> {
   const b = (await win.locator('.elements > g').nth(index).boundingBox())!
   await win.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+}
+
+/** Ends the Java process, as a crash does. The next request starts a new one. */
+export async function crashCore(app: ElectronApplication, win: Page): Promise<void> {
+  const parent = String(app.process().pid)
+  const processes = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/))
+  const core = processes.find(([, ppid, ...args]) => ppid === parent && args.includes('de.neemann.digital.next.Sidecar'))!
+  process.kill(Number(core[0]), 'SIGKILL')
+  await expect(win.locator('.toast.error').first()).toBeVisible()
 }

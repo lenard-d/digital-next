@@ -5,6 +5,7 @@ import { openTableSheet, type Table } from '../analysis/tableSheet'
 import { t } from '../../../shared/i18n'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from '../tabEdits'
 import type { Outdated } from '../protocol'
+import { restoreMachine } from '../recovery'
 
 /**
  * State machines (.fsm) in their own tabs: open, edit, save and close.
@@ -52,6 +53,7 @@ export async function saveMachine(m: MachineTab, as = false): Promise<boolean> {
     if (!path) return false
     if (!path.toLowerCase().endsWith('.fsm')) path += '.fsm'
   }
+  if (useStore.getState().machines.find((x) => x.id === m.id)?.lost) await restoreMachine(m)
   const fsm = await core<Fsm>('fsm.save', { fsmId: m.fsm.fsmId, path })
   useStore.getState().setMachine(m.id, () => ({ fsm }))
   await dn.addRecent(path)

@@ -26,7 +26,9 @@ export async function exportZip(): Promise<void> {
   if (!d) return
   const path = (await dn.saveDialog({ defaultPath: baseName(d.snapshot.file, 'zip'), filters: [{ name: 'ZIP', extensions: ['zip'] }] })) as string | null
   if (!path) return
-  await core('export.zip', { docId: d.id, path })
+  const name = baseName(d.snapshot.file ?? path.replace(/\.zip$/i, ''), 'dig')
+  const { unsaved } = await core<{ unsaved: string[] }>('export.zip', { docId: d.id, path, name })
+  if (unsaved.length) return toast(t('exportUnsaved', unsaved.join(', ')), 'error')
   toast(t('exported', path.split(/[\\/]/).pop()!))
 }
 

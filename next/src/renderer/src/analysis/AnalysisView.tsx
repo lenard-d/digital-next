@@ -58,7 +58,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
     load
       .then((table) => {
         if (!live || tableHasEdits()) return discardTable(table.tableId)
-        startTableSession(table.tableId)
+        startTableSession(table)
         setData(table)
         setError(null)
       })

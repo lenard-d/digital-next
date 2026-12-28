@@ -196,6 +196,7 @@ public final class Sidecar {
 
         handlers.put("doc.new", p -> openDoc(null));
         handlers.put("doc.open", p -> openDoc(new File(p.getString("path"))));
+        handlers.put("doc.restore", this::restoreDoc);
         handlers.put("doc.compare", p -> CircuitComparison.read(doc(p), p.optString("path", null)));
         handlers.put("doc.close", p -> {
             int id = p.getInt(DOC_ID);
@@ -412,6 +413,28 @@ public final class Sidecar {
         return d.getLibrary();
     }
 
+    /**
+     * @param d the document
+     * @return the names of its subcircuits that have unsaved changes in another tab
+     */
+    JSONArray unsavedParts(DocumentSession d) {
+        JSONArray names = new JSONArray();
+        for (DocumentSession other : docs.values())
+            if (other != d && other.getFile() != null && other.isModified() && d.usesFile(other.getFile()))
+                names.put(other.getFile().getName());
+        return names;
+    }
+
+    private JSONObject restoreDoc(JSONObject p) throws Exception {
+        int id = p.getInt(DOC_ID);
+        if (!docs.containsKey(id)) {
+            File file = p.isNull("file") ? null : new File(p.getString("file"));
+            docs.put(id, DocumentSession.restore(id, file, p.optString("unsaved", null), p.getInt("fileHash"), p.getInt("version"), p.getString("label")));
+            renderers.put(id, new SnapshotRenderer());
+        }
+        return snapshot(docs.get(id));
+    }
+
     private JSONObject openDoc(File file) throws IOException {
         int id = newId();
         DocumentSession d = new DocumentSession(id, file);
@@ -513,8 +536,9 @@ public final class Sidecar {
      *
      * @param d the document
      * @return the snapshot
+     * @throws IOException IOException
      */
-    JSONObject snapshot(DocumentSession d) {
+    JSONObject snapshot(DocumentSession d) throws IOException {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
         o.put("numbering", d.getNumbering());
@@ -523,6 +547,10 @@ public final class Sidecar {
         o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());
+        // For doc.restore after a crash.
+        o.put("fileHash", d.getFileHash());
+        if (d.isModified())
+            o.put("unsaved", d.getContent());
         o.put("canUndo", d.getUndo().undoAvailable());
         o.put("canRedo", d.getUndo().redoAvailable());
         o.put("canRevert", d.canRevertToOpened());
