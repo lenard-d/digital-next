@@ -5,10 +5,8 @@
  */
 package de.neemann.digital.next;
 
-import de.neemann.digital.core.element.ElementAttributes;
 import de.neemann.digital.core.element.Key;
 import de.neemann.digital.draw.elements.Circuit;
-import de.neemann.digital.gui.components.modification.ModifyCircuitAttributes;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -34,19 +32,7 @@ final class CircuitNotes {
             String data = notes.length() == 0 ? "" : notes.toString();
             if (data.getBytes(StandardCharsets.UTF_8).length > 1024 * 1024)
                 throw new IOException("Notes exceed 1 MiB.");
-            ElementAttributes attributes = doc.getCircuit().getAttributes();
-            if (!data.equals(attributes.get(NOTES))) {
-                // UndoManager copies a missing measurement order as an empty list. Keep the original XML.
-                boolean absent = doc.getCircuit().getMeasurementOrdering() == null;
-                doc.modify(new ModifyCircuitAttributes(new ElementAttributes(attributes).set(NOTES, data)) {
-                    @Override
-                    public void modify(Circuit circuit) {
-                        super.modify(circuit);
-                        if (absent)
-                            circuit.setMeasurementOrdering(null);
-                    }
-                });
-            }
+            doc.setText(NOTES, data);
             return sidecar.snapshot(doc);
         });
     }

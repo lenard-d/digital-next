@@ -234,6 +234,29 @@ public final class DocumentSession {
     }
 
     /**
+     * Stores a text that belongs to the whole circuit. Digital v0.31 keeps keys that it does not know.
+     *
+     * @param key  the key
+     * @param text the text, empty to remove it
+     * @throws ModifyException ModifyException
+     */
+    void setText(Key<String> key, String text) throws ModifyException {
+        ElementAttributes attributes = getCircuit().getAttributes();
+        if (text.equals(attributes.get(key)))
+            return;
+        // UndoManager copies a missing measurement order as an empty list. Keep the original XML.
+        boolean absent = getCircuit().getMeasurementOrdering() == null;
+        modify(new ModifyCircuitAttributes(new ElementAttributes(attributes).set(key, text)) {
+            @Override
+            public void modify(Circuit circuit) {
+                super.modify(circuit);
+                if (absent)
+                    circuit.setMeasurementOrdering(null);
+            }
+        });
+    }
+
+    /**
      * Requests name parts by their index. An index from a version before this one can mean another part.
      *
      * @return the version that last removed or reordered parts

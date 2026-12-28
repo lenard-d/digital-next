@@ -28,7 +28,7 @@ export function useMenuSync(): void {
         zoomIn: has, zoomOut: has, fit: has || !!m, actualSize: has,
         simStart: has && !sim, simMicro: has && !sim, simStop: sim,
         simStep: sim && !!d?.sim?.canStep, simRunToBreak: sim && !!d?.sim?.canRunToBreak, simClock: sim && d?.sim?.clocks === 1,
-        runTests: editable, values: has, graph: has, truthTable: editable, stats: editable,
+        runTests: editable, compareCpu: has, values: has, graph: has, truthTable: editable, stats: editable,
       }
       const checked = { autoSave: s.autoSave, togglePalette: s.paletteOpen, toggleInspector: s.inspectorOpen, togglePanel: s.panelOpen, presentation: s.presentation }
       const key = JSON.stringify([enabled, checked])

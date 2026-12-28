@@ -20,6 +20,7 @@ import { trackEdit } from './tabEdits'
 import { setAutoSave } from './shell/autoSave'
 import { closeWindow } from './shell/closeWindow'
 import { openTableSheet } from './analysis/tableSheet'
+import { openCpuCheck } from './cpu/comparison'
 
 const view = (detail: string): void => {
   window.dispatchEvent(new CustomEvent('dn-view', { detail }))
@@ -169,6 +170,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'simRunToBreak': return void run(simCall('sim.runToBreak'))
     case 'simClock': return void run(simCall('sim.clock'))
     case 'runTests': return run(runTests())
+    case 'compareCpu': return openCpuCheck()
     case 'values': return st.set({ panelOpen: true, panelTab: 'values' })
     case 'graph': return st.set({ panelOpen: true, panelTab: 'values' })
     case 'truthTable': return d && run(openTableSheet('circuit'))

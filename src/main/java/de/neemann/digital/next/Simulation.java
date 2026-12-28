@@ -34,6 +34,7 @@ import de.neemann.digital.undo.Modification;
 import de.neemann.digital.undo.Modifications;
 import de.neemann.digital.draw.shapes.InputShape;
 import de.neemann.digital.gui.components.modification.ModifyAttribute;
+import de.neemann.digital.next.cpu.CpuParts;
 import de.neemann.digital.testing.TestCaseDescription;
 import de.neemann.digital.testing.TestCaseElement;
 import de.neemann.digital.core.element.Keys;
@@ -88,6 +89,8 @@ public final class Simulation implements StatusInterface {
     private final Sidecar sidecar;
     private final DocumentSession doc;
     private final boolean micro;
+    /** Not null: runs the program of a CPU comparison until the first difference, see {@link CpuCheck#prepare}. */
+    private final JSONObject cpu;
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
     private final SnapshotRenderer renderer = new SnapshotRenderer();
     private final HashSet<Object> highlighted = new HashSet<>();
@@ -127,7 +130,7 @@ public final class Simulation implements StatusInterface {
         handlers.put("sim.start", p -> {
             DocumentSession d = sidecar.doc(p);
             sidecar.stopSimulation(d.getId());
-            Simulation s = new Simulation(sidecar, d, p.optBoolean("micro"));
+            Simulation s = new Simulation(sidecar, d, p.optBoolean("micro"), p.optJSONObject("cpu"));
             sidecar.getSimulations().put(d.getId(), s);
             try {
                 s.start();
@@ -182,10 +185,11 @@ public final class Simulation implements StatusInterface {
         return s;
     }
 
-    private Simulation(Sidecar sidecar, DocumentSession doc, boolean micro) {
+    private Simulation(Sidecar sidecar, DocumentSession doc, boolean micro, JSONObject cpu) {
         this.sidecar = sidecar;
         this.doc = doc;
         this.micro = micro;
+        this.cpu = cpu;
     }
 
     private JSONObject trace(int wire, int bit) {
@@ -205,7 +209,7 @@ public final class Simulation implements StatusInterface {
         model.setRecoverFromOscillation(c.getAttributes().get(Keys.RECOVER_FROM_OSCILLATION));
 
         realTimeClockRunning = false;
-        if (!micro) {
+        if (cpu == null && !micro) {
             int threadRunnerCount = 0;
             for (Clock clock : model.getClocks()) {
                 if (clock.getFrequency() > 0) {
@@ -216,7 +220,7 @@ public final class Simulation implements StatusInterface {
             }
             if (threadRunnerCount > 1)
                 throw new RuntimeException(Lang.get("err_moreThanOneFastClock"));
-        } else {
+        } else if (micro) {
             AsyncSeq ai = model.getAsyncInfos();
             if (ai != null) {
                 if (ai.getFrequency() > 0) {
@@ -231,7 +235,11 @@ public final class Simulation implements StatusInterface {
 
         sync = model.createSync(micro);
         // Lets elements change the circuit when the simulation ends, for example a blown fuse.
-        CircuitModifierPostClosed cmpc = new CircuitModifierPostClosed(postModifications::add);
+        CircuitModifierPostClosed cmpc = new CircuitModifierPostClosed(m -> {
+            // An EEPROM holds the program of the comparison then. It must not replace the one of the user.
+            if (cpu == null)
+                postModifications.add(m);
+        });
         modelCreator.connectToGui(cmpc);
         model.addObserver(cmpc);
         circuit = c.getAttributes().get(Keys.IS_GENERIC) ? modelCreator.getCircuit() : c;
@@ -261,7 +269,10 @@ public final class Simulation implements StatusInterface {
         });
 
         // "Preload program memory at startup", as in Digital's Main
-        if (c.getAttributes().get(Keys.PRELOAD_PROGRAM)) {
+        CpuParts cpuParts = null;
+        if (cpu != null)
+            cpuParts = CpuCheck.prepare(cpu, new CpuParts(c, doc.getLibrary(), modelCreator, model));
+        else if (c.getAttributes().get(Keys.PRELOAD_PROGRAM)) {
             File romHex = new FileLocator(c.getAttributes().get(Keys.PROGRAM_TO_PRELOAD))
                     .setLibrary(doc.getLibrary())
                     .setBaseFile(doc.getFile())
@@ -276,6 +287,11 @@ public final class Simulation implements StatusInterface {
         connectTerminals();
         connectDisplays();
         model.init();
+        if (cpuParts != null && model.isRunning()) {
+            cpuParts.clearRegisters();
+            for (int i = cpu.getInt("halfCycles"); i > 0 && model.isRunning(); i--)
+                cpuParts.halfCycle();
+        }
         if (micro) {
             synchronized (highlighted) {
                 ArrayList<Drawable> list = new ArrayList<>();

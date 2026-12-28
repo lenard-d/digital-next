@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Fsm, TruthTableResult, Display, FolderTestFile, ElementInfo, IoDevice, LibNode, SimFrame, Snapshot, TestResults, WireInfo } from './protocol'
+import type { CpuCheck } from './cpu/comparison'
 import type { View } from './canvas/geometry'
 import { appendValues, resetValues } from './panels/values'
 import type { MachineView } from './fsm/fit'
@@ -43,6 +44,8 @@ export type DocState = {
   sim: SimState | null
   error: { message: string; elements: number[]; wires: number[] } | null
   tests: TestResults | null
+  /** Null until the user opens the comparison with a correct CPU. */
+  cpu: CpuCheck | null
   library: LibNode | null
   /** The core crashed and does not have this circuit yet; see recovery.ts. */
   lost?: boolean
@@ -60,7 +63,7 @@ export type MachineTab = {
   lost?: boolean
 }
 
-export type PanelTab = 'tests' | 'values' | 'io' | 'displays'
+export type PanelTab = 'tests' | 'values' | 'io' | 'displays' | 'cpu'
 
 export type Toast = { id: number; text: string; tone: 'info' | 'error'; action?: { label: string; run: () => void } }
 
@@ -153,7 +156,7 @@ export const useStore = create<Store>((set) => ({
     set((s) => ({
       docs: [
         ...s.docs,
-        { id: snapshot.docId, snapshot, selection: EMPTY_SEL, view: null, sim: null, error: null, tests: null, library: null },
+        { id: snapshot.docId, snapshot, selection: EMPTY_SEL, view: null, sim: null, error: null, tests: null, cpu: null, library: null },
       ],
       tabOrder: [...s.tabOrder, snapshot.docId],
       activeId: snapshot.docId,
