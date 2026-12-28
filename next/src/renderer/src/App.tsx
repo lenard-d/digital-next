@@ -1,3 +1,4 @@
+import { CompareSheet } from './compare/CompareSheet'
 import { useEffect, useState } from 'react'
 import { TabStrip } from './shell/TabStrip'
 import { activeDoc, useActiveDoc, useActiveMachine, useStore, applyFrame, toast, type DocState, type MachineTab } from './store'
@@ -138,6 +139,7 @@ export function App(): React.JSX.Element {
       {doc && <StatusBar doc={doc} />}
       {commandOpen && <CommandPalette />}
       {analysisOpen && <AnalysisView key={analysisSession} mode={analysisOpen} />}
+      <CompareSheet />
       {shortcutsOpen && <ShortcutsSheet />}
       {statsOpen && doc && <StatsSheet doc={doc} />}
       {orderKind && doc && <OrderSheet doc={doc} kind={orderKind} />}

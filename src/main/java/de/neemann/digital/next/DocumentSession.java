@@ -95,6 +95,19 @@ public final class DocumentSession {
         undo = new UndoManager<>(circuit);
     }
 
+    /**
+     * @return a copy of the circuit as it was on disk when it was opened
+     * @throws IOException if the circuit was not opened from a file
+     */
+    Circuit openedCircuit() throws IOException {
+        if (opened == null)
+            throw new IOException("No opened circuit");
+        Circuit copy = opened.createDeepCopy();
+        for (VisualElement ve : copy.getElements())
+            ve.setShapeFactory(shapeFactory);
+        return copy;
+    }
+
     private Circuit load(File source) throws IOException {
         byte[] content = Files.readAllBytes(source.toPath());
         Circuit circuit = Circuit.loadCircuit(new ByteArrayInputStream(content), shapeFactory);

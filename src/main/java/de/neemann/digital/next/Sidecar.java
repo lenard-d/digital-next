@@ -186,6 +186,7 @@ public final class Sidecar {
 
         handlers.put("doc.new", p -> openDoc(null));
         handlers.put("doc.open", p -> openDoc(new File(p.getString("path"))));
+        handlers.put("doc.compare", p -> CircuitComparison.read(doc(p), p.optString("path", null)));
         handlers.put("doc.close", p -> {
             int id = p.getInt(DOC_ID);
             stopSimulation(id);
