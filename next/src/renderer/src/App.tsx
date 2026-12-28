@@ -128,8 +128,8 @@ export function App(): React.JSX.Element {
         <main className="center">
           {doc ? (
             <>
-              <SimBar doc={doc} />
               <PathBar doc={doc} />
+              <SimBar doc={doc} />
               <Canvas key={doc.id} doc={doc} />
               {panelOpen && <BottomPanel doc={doc} />}
             </>
