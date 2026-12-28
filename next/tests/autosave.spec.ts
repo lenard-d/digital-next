@@ -172,3 +172,25 @@ test('revert to the opened version after auto save, and undo it', async () => {
   await expect.poll(() => read(file)).toBe(edited)
   await quit(app)
 })
+
+test('auto save keeps the error of a simulation that did not start', async () => {
+  const file = tempCircuit()
+  // The inputs of this gate are open.
+  writeFileSync(file, '<?xml version="1.0" encoding="utf-8"?><circuit><version>2</version><attributes/><visualElements><visualElement>'
+    + '<elementName>And</elementName><elementAttributes/><pos x="0" y="0"/></visualElement></visualElements><wires/></circuit>')
+  const { app, win } = await launch()
+  await open(app, win, file)
+  await edit(app)
+  await command(app, 'simStart')
+  const error = win.locator('.simbar.error')
+  await expect(error).toBeVisible()
+  await expect(tab(win)).toHaveClass(/modified/)
+  await expect(tab(win)).not.toHaveClass(/modified/)
+  await expect(error).toBeVisible()
+  await expect(win.locator('.error-marks')).toHaveCount(1)
+
+  // The next edit clears it.
+  await edit(app)
+  await expect(error).toHaveCount(0)
+  await quit(app)
+})
