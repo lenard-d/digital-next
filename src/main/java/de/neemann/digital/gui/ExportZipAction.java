@@ -72,17 +72,39 @@ public class ExportZipAction extends ToolTipAction {
      * @throws IOException IOException
      */
     public void export(File file, Circuit circuit, ElementLibrary library) throws IOException {
+        export(file, circuit, library, null);
+    }
+
+    /**
+     * Writes the circuit, all its subcircuits and all referenced files into a zip file
+     *
+     * @param file    the zip file
+     * @param circuit the circuit
+     * @param library the library used to find the subcircuits
+     * @param name    if given, the circuit is written with this name and its content in memory.
+     *                Otherwise its file is copied.
+     * @throws IOException IOException
+     */
+    public void export(File file, Circuit circuit, ElementLibrary library, String name) throws IOException {
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(file)))) {
             lib = library;
             origin = circuit.getOrigin();
             elementSet = new HashSet<>();
             addedFiles = new HashSet<>();
+            if (name != null) {
+                ByteArrayOutputStream content = new ByteArrayOutputStream();
+                circuit.save(content);
+                addToZip(zip, name, content.toString(StandardCharsets.UTF_8.name()));
+                addedFiles.add(origin);
+            }
             addCircuitFile(zip, origin, circuit);
 
             addFilesInAttributes(zip, circuit.getAttributes());
 
-            if (origin != null)
-                addToZip(zip, "MANIFEST.TXT", "Main-Circuit: " + origin.getName() + "\n");
+            if (name == null && origin != null)
+                name = origin.getName();
+            if (name != null)
+                addToZip(zip, "MANIFEST.TXT", "Main-Circuit: " + name + "\n");
         } catch (ElementNotFoundException e1) {
             throw new IOException(Lang.get("err_errorExportingZip"), e1);
         }

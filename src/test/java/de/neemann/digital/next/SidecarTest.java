@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.ZipFile;
 
 /**
  * Drives the sidecar through its JSON protocol, like the user interface does.
@@ -157,6 +158,35 @@ public class SidecarTest extends TestCase {
         assertFalse(s.getBoolean("modified"));
         assertTrue(Files.readString(file.toPath()).contains("<circuit>"));
         assertEquals(1, dir.listFiles().length);
+    }
+
+    /** A slow "Save As" can finish before an auto save that still has the old file. */
+    public void testAutoSaveAfterSaveAsKeepsOldFile() throws Exception {
+        File dir = Files.createTempDirectory("dn-autosave").toFile();
+        int doc = gateCircuit("And");
+        File dig = new File(dir, "a.dig");
+        call("doc.save", p("docId", doc, "path", dig.getPath()));
+        JSONObject edited = call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        crash();
+        call("doc.restore", lost(edited, "docId"));
+        checkAutoSaveAfterSaveAs("doc", p("docId", doc), dig, new File(dir, "b.dig"));
+
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        File machine = new File(dir, "a.fsm");
+        call("fsm.save", p("fsmId", fsm, "path", machine.getPath()));
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0));
+        checkAutoSaveAfterSaveAs("fsm", p("fsmId", fsm), machine, new File(dir, "b.fsm"));
+    }
+
+    private void checkAutoSaveAfterSaveAs(String kind, JSONObject id, File old, File copy) throws Exception {
+        Files.writeString(old.toPath(), "changed by another program");
+        JSONObject manual = new JSONObject(id.toString()).put("path", copy.getPath());
+        JSONObject auto = new JSONObject(id.toString()).put("path", old.getPath()).put("ifUnchanged", true);
+        call(kind + ".save", manual);
+        assertTrue(call(kind + ".save", auto).optBoolean("conflict"));
+        assertEquals("changed by another program", Files.readString(old.toPath()));
+        // The tab keeps the new file, and auto save works there.
+        assertEquals(copy.getPath(), call(kind + ".save", auto.put("path", copy.getPath())).getString("file"));
     }
 
     /** State machines follow the same rule as circuits. */
@@ -1222,7 +1252,7 @@ public class SidecarTest extends TestCase {
         File f = findAnyWithTests();
         int doc = call("doc.open", p("path", f.getPath())).getInt("docId");
         File zip = File.createTempFile("next", ".zip");
-        call("export.zip", p("docId", doc, "path", zip.getPath()));
+        call("export.zip", p("docId", doc, "path", zip.getPath(), "name", "a.dig"));
         assertTrue(zip.length() > 100);
         zip.delete();
 
@@ -1290,7 +1320,7 @@ public class SidecarTest extends TestCase {
         assertTrue(Arrays.equals(original, Files.readAllBytes(file.toPath())));
         assertTrue(items.similar(call("doc.open", p("path", copy.getPath())).getJSONArray("notes")));
         File zip = new File(dir, "copy.zip");
-        call("export.zip", p("docId", doc, "path", zip.getPath()));
+        call("export.zip", p("docId", doc, "path", zip.getPath(), "name", copy.getName()));
         try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) {
             String xml = new String(z.getInputStream(z.getEntry(copy.getName())).readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(xml.contains("DigitalNextNotes"));
@@ -1364,5 +1394,151 @@ public class SidecarTest extends TestCase {
             ids.add(call("table.new", p()).getInt("tableId"));
         }
         assertEquals("" + ids, 6, new HashSet<>(ids).size());
+    }
+
+    /** The parameters that the interface sends for a tab after a crash. */
+    private JSONObject lost(JSONObject shown, String id) {
+        JSONObject o = p(id, shown.getInt(id), "file", shown.get("file"), "fileHash", shown.getInt("fileHash"),
+                "version", shown.getInt("version"), "label", "Unsaved");
+        return shown.has("unsaved") ? o.put("unsaved", shown.getString("unsaved")) : o;
+    }
+
+    private void crash() {
+        sidecar = new Sidecar(new Protocol(new PrintStream(out, true)), 1000001);
+    }
+
+    public void testRestoreCircuitAfterCrash() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-crash").toFile(), "a.dig");
+        int doc = gateCircuit("And");
+        JSONObject target = p("docId", doc);
+        JSONArray rows = call("analyse.run", target).getJSONArray("rows");
+        JSONObject untitled = call("doc.snapshot", target);
+        crash();
+        JSONObject restored = call("doc.restore", lost(untitled, "docId"));
+        assertTrue(restored.getBoolean("modified"));
+        assertTrue(restored.getInt("version") > untitled.getInt("version"));
+        assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
+
+        String saved = call("doc.save", p("docId", doc, "path", file.getPath())).getString("file");
+        assertEquals(file.getPath(), saved);
+        JSONObject edited = call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        crash();
+        call("doc.restore", lost(edited, "docId"));
+        // The interface can still send a request with the version from before the crash.
+        call("doc.setAttrs", p("docId", doc, "version", edited.getInt("version"), "element", 1, "values", p("Label", "Next")));
+        assertEquals("Changed", attr(doc, "Label"));
+        assertFalse(call("doc.save", p("docId", doc, "path", file.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertTrue(Files.readString(file.toPath()).contains("Changed"));
+        call("doc.undo", target);
+        assertFalse(call("doc.undo", target).getBoolean("canUndo"));
+        assertEquals("A", attr(doc, "Label"));
+    }
+
+    /** Loading joins the wires again. A wire number from before the crash could mean another wire. */
+    public void testRestoreRefusesOldWireNumbers() throws Exception {
+        String file = new File("src/main/dig/combinatorial/FullSubNaive.dig").getPath();
+        int doc = call("doc.open", p("path", file)).getInt("docId");
+        JSONArray parts = call("doc.snapshot", p("docId", doc)).getJSONArray("elements");
+        JSONArray all = new JSONArray();
+        for (int i = 0; i < parts.length(); i++)
+            all.put(i);
+        JSONObject moved = call("doc.move", p("docId", doc, "elements", all, "dx", 20, "dy", 0));
+        crash();
+        JSONObject restored = call("doc.restore", lost(moved, "docId"));
+        int count = restored.getJSONArray("wires").length();
+        int other = 0;
+        for (int i = 0; i < count; i++) {
+            if (!wires(moved, i).equals(wires(restored, i)))
+                other++;
+            assertTrue(call("doc.delete", p("docId", doc, "version", moved.getInt("version"),
+                    "wires", new JSONArray().put(i))).optBoolean("outdated"));
+        }
+        assertTrue("the test needs wires with other numbers", other > 0);
+        // The numbers of the parts and the new numbers of the wires are valid.
+        call("doc.setAttrs", p("docId", doc, "version", moved.getInt("version"), "element", 0, "values", p("Label", "Next")));
+        JSONObject cut = call("doc.delete", p("docId", doc, "version", restored.getInt("version"), "wires", new JSONArray().put(0)));
+        assertFalse(cut.optBoolean("outdated"));
+    }
+
+    /** Another program changed the file around the crash. Neither version may be lost without a question. */
+    public void testRestoreKeepsExternalChanges() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-crash").toFile(), "a.dig");
+        int doc = gateCircuit("And");
+        call("doc.save", p("docId", doc, "path", file.getPath()));
+        String first = Files.readString(file.toPath());
+        JSONObject edited = call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        for (String content : new String[]{first + " ", "broken", null}) {
+            if (content == null)
+                assertTrue(file.delete());
+            else
+                Files.writeString(file.toPath(), content);
+            crash();
+            assertTrue(call("doc.restore", lost(edited, "docId")).getBoolean("modified"));
+            assertTrue(call("doc.save", p("docId", doc, "path", file.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+            assertEquals(content, file.exists() ? Files.readString(file.toPath()) : null);
+            assertEquals("Changed", attr(doc, "Label"));
+        }
+        JSONObject clean = call("doc.save", p("docId", doc, "path", file.getPath()));
+        Files.writeString(file.toPath(), first);
+        crash();
+        call("doc.restore", lost(clean, "docId"));
+        assertEquals("A", attr(doc, "Label"));
+        assertTrue(call("doc.delete", p("docId", doc, "version", clean.getInt("version"), "elements", new JSONArray("[0]"))).getBoolean("outdated"));
+    }
+
+    public void testRestoreStateMachineAndTableAfterCrash() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-crash").toFile(), "a.fsm");
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        JSONObject one = call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0));
+        crash();
+        assertTrue(call("fsm.restore", lost(one, "fsmId")).getBoolean("modified"));
+        call("fsm.save", p("fsmId", fsm, "path", file.getPath()));
+        JSONObject two = call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 100, "y", 0));
+        crash();
+        JSONObject restored = call("fsm.restore", lost(two, "fsmId"));
+        assertTrue(two.getJSONArray("states").similar(restored.getJSONArray("states")));
+        assertFalse(call("fsm.save", p("fsmId", fsm, "path", file.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+
+        int table = call("table.new", p("inputs", 2, "outputs", 2)).getInt("tableId");
+        call("table.rename", p("tableId", table, "column", 0, "name", "In"));
+        call("table.set", p("tableId", table, "row", 1, "output", 1, "value", "x"));
+        JSONObject shown = call("table.set", p("tableId", table, "row", 3, "output", 0, "value", "1"));
+        crash();
+        assertTrue(shown.similar(call("table.restore", shown)));
+    }
+
+    /** The ZIP file has the circuit as the user sees it, and never an old subcircuit without a message. */
+    public void testZipHasUnsavedChanges() throws Exception {
+        File dir = Files.createTempDirectory("dn-zip").toFile();
+        int child = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", child, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "Old")));
+        save(child, dir, "child.dig");
+        int parent = parentOf(dir, "child.dig", "parent.dig");
+        call("doc.insertElement", p("docId", parent, "name", "In", "x", 0, "y", 200, "attrs", p("Label", "Unsaved")));
+        call("doc.notes", p("docId", parent, "before", new JSONArray(), "notes", new JSONArray().put(p("text", "Remark", "x", 0, "y", -40))));
+
+        File zip = new File(dir, "a.zip");
+        JSONObject export = p("docId", parent, "path", zip.getPath(), "name", "parent.dig");
+        assertTrue(call("export.zip", export).getJSONArray("unsaved").isEmpty());
+        try (ZipFile z = new ZipFile(zip)) {
+            assertEquals(3, z.size());
+            Circuit exported = Circuit.loadCircuit(z.getInputStream(z.getEntry("parent.dig")), null);
+            assertEquals("Unsaved", exported.getElements().get(1).getElementAttributes().getLabel());
+            assertTrue(new String(z.getInputStream(z.getEntry("parent.dig")).readAllBytes(), StandardCharsets.UTF_8).contains("Remark"));
+            assertEquals("Main-Circuit: parent.dig\n", new String(z.getInputStream(z.getEntry("MANIFEST.TXT")).readAllBytes(), StandardCharsets.UTF_8));
+        }
+        assertTrue(zip.delete());
+
+        call("doc.setAttrs", p("docId", child, "element", 0, "values", p("Label", "New")));
+        assertEquals("child.dig", call("export.zip", export).getJSONArray("unsaved").getString(0));
+        assertFalse(zip.exists());
+        save(child, dir, "child.dig");
+        assertTrue(call("export.zip", export).getJSONArray("unsaved").isEmpty());
+
+        int untitled = gateCircuit("Or");
+        call("export.zip", p("docId", untitled, "path", zip.getPath(), "name", "a.dig"));
+        try (ZipFile z = new ZipFile(zip)) {
+            assertEquals(4, Circuit.loadCircuit(z.getInputStream(z.getEntry("a.dig")), null).getElements().size());
+        }
     }
 }

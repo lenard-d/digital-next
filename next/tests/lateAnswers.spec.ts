@@ -1,9 +1,8 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { clickElement, command, elementIndex, launch, quit } from './app'
+import { clickElement, command, crashCore, elementIndex, launch, quit } from './app'
 
 /** What the user does while an answer of the core is on its way must not be lost or undone by it. */
 
@@ -122,15 +121,6 @@ test('two quick clicks on inverted inputs keep both, and a refused click goes ba
   await quit(app)
 })
 
-/** Ends the Java process, as a crash does. The next request starts a new one. */
-async function crashCore(app: ElectronApplication, win: Page): Promise<void> {
-  const parent = String(app.process().pid)
-  const processes = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/))
-  const core = processes.find(([, ppid, ...args]) => ppid === parent && args.includes('de.neemann.digital.next.Sidecar'))!
-  process.kill(Number(core[0]), 'SIGKILL')
-  await expect(win.locator('.toast.error')).toBeVisible()
-}
-
 /** The labels of the parts in the tab of a file, also if it is not the active tab. */
 async function labels(win: Page, file: string): Promise<string[]> {
   return win.evaluate((path) => {
@@ -169,10 +159,13 @@ test('after a crash of the core an old tab and a new tab stay separate', async (
   await crashCore(app, win)
   await openAndRename(app, win, circuitFile('Next', inputs(1)))
   expect(await labels(win, old)).toEqual(['A', 'B', 'C'])
-  // The new core does not know the old circuit, so Save must not write another one into its file.
+  expect(readFileSync(old, 'utf8')).toBe(before)
+  // Save writes the old circuit and not the new one.
   await win.locator('.tab', { hasText: 'Old' }).click()
   await command(app, 'save')
-  expect(readFileSync(old, 'utf8')).toBe(before)
+  const saved = readFileSync(old, 'utf8')
+  for (const l of ['A', 'B', 'C']) expect(saved).toContain(`<string>${l}</string>`)
+  expect(saved).not.toContain('New')
   await quit(app)
 })
 

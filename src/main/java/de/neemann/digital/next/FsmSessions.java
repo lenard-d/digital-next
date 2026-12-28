@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,13 +92,23 @@ public final class FsmSessions {
             s.opened = s.saved;
             return f.add(s);
         });
+        handlers.put("fsm.restore", p -> {
+            int id = p.getInt(ID);
+            if (!f.sessions.containsKey(id))
+                f.sessions.put(id, restore(p));
+            return f.describe(id);
+        });
         handlers.put("fsm.save", p -> {
             Session s = f.get(p);
             File target = p.has("path") ? new File(p.getString("path")) : s.file;
             if (target == null)
                 throw new IOException("no file name");
-            // Auto save asks for this: it never overwrites a change made by another program.
-            byte[] written = SafeFile.write(target, s.fsm::save, p.optBoolean("ifUnchanged") && target.equals(s.file) ? s.knownContent : null);
+            // Auto save asks for this: it never overwrites a change made by another program,
+            // and never writes a file that the machine no longer has after "Save As".
+            boolean ifUnchanged = p.optBoolean("ifUnchanged");
+            byte[] written = null;
+            if (!ifUnchanged || target.equals(s.file))
+                written = SafeFile.write(target, s.fsm::save, ifUnchanged ? s.knownContent : null);
             if (written == null)
                 return new JSONObject().put("conflict", true);
             s.knownContent = written;
@@ -147,6 +158,38 @@ public final class FsmSessions {
             return f.describe(p.getInt(ID));
         });
         handlers.put("fsm.table", p -> tables.add(f.get(p).fsm.createTruthTable(STATE_SIGNAL)));
+    }
+
+    /** Opens a machine again after a crash of the core, as {@link DocumentSession#restore} does for a circuit. */
+    private static Session restore(JSONObject p) throws IOException {
+        Session s = new Session();
+        s.file = p.isNull("file") ? null : new File(p.getString("file"));
+        String unsaved = p.optString("unsaved", null);
+        s.fsm = new FSM();
+        if (s.file == null)
+            s.saved = xml(s.fsm);
+        else
+            try {
+                s.knownContent = Files.readAllBytes(s.file.toPath());
+                s.fsm = FSM.loadFSM(new ByteArrayInputStream(s.knownContent));
+                s.opened = xml(s.fsm);
+                s.saved = s.opened;
+            } catch (IOException e) {
+                if (unsaved == null)
+                    throw e;
+                // The file is gone or broken, but the unsaved content is complete.
+            }
+        boolean sameFile = Arrays.hashCode(s.knownContent) == p.getInt("fileHash");
+        if (unsaved != null) {
+            s.undo.add(xml(s.fsm));
+            s.fsm = fromXml(unsaved);
+            if (s.file != null && !sameFile)
+                s.knownContent = new byte[0];
+        }
+        s.version = p.getInt("version");
+        s.numbering = s.version;
+        s.changed(unsaved == null && !sameFile);
+        return s;
     }
 
     private JSONObject add(Session s) throws IOException {
@@ -294,6 +337,8 @@ public final class FsmSessions {
                     .put("y", t.getPos().getYFloat()));
         return new JSONObject()
                 .put(ID, id)
+                .put("fileHash", Arrays.hashCode(s.knownContent))
+                .put("unsaved", s.isModified() ? xml(fsm) : null)
                 .put("version", s.version)
                 .put("numbering", s.numbering)
                 .put("file", s.file == null ? JSONObject.NULL : s.file.getPath())

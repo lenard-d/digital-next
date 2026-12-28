@@ -11,6 +11,7 @@ import { dn, core } from './api'
 import type { SimError, SimFrame, Snapshot } from './protocol'
 import { Welcome } from './shell/Welcome'
 import { BottomPanel } from './panels/BottomPanel'
+import { restoreTabs } from './recovery'
 import { blockedByNote } from './notes/NoteEditor'
 import { CommandPalette } from './shell/CommandPalette'
 import { AnalysisView } from './analysis/AnalysisView'
@@ -51,7 +52,7 @@ export function App(): React.JSX.Element {
           if (e.docId !== undefined) showSimError(e.docId, e)
         } else if (name === 'sidecar.exit') {
           toast(t('coreStopped'), 'error')
-          for (const d of useStore.getState().docs) useStore.getState().setDoc(d.id, () => ({ sim: null }))
+          run(restoreTabs())
         }
       }),
       dn.onCloseRequest(() => {
