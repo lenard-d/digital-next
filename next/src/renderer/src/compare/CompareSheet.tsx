@@ -85,9 +85,10 @@ function wireCoords({ x1, x2, y1, y2 }: WireInfo) {
 export function CompareSheet() {
   const result = useComparison(s => s.result)
   const dialog = useRef<HTMLDialogElement>(null)
-  const [focus, setFocus] = useState<Difference>()
+  const [chosen, setFocus] = useState<Difference>()
+  // A new comparison can replace the result while the sheet is open. A difference of the old one does not exist in it.
+  const focus = chosen && result?.changes.includes(chosen) ? chosen : undefined
   useEffect(() => {
-    setFocus(undefined)
     if (result) dialog.current?.showModal()
   }, [result])
   if (!result) return null
