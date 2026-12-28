@@ -6,7 +6,7 @@ import './samples.css'
 /** Replace the editable canvas while inspecting a measurement, even after Stop. */
 export function SampleView({ doc, children }: { doc: DocState; children: React.ReactNode }) {
   const r = useValues(doc.id)
-  if (!r || r.version !== doc.snapshot.version || r.selected === null) return children
+  if (!r || r.revision !== doc.snapshot.revision || r.selected === null) return children
   const sample = r.drawings[r.selected]
   const [x, y, right, bottom] = r.box ?? [0, 0, 1, 1]
   const step = t('sampleStep', r.selected + r.offset + 1)

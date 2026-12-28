@@ -7,7 +7,7 @@ import { t } from '../../../shared/i18n'
 export function ValuesPanel({ doc }: { doc: DocState }): React.JSX.Element {
   const v = useValues(doc.id)
   if (!v || v.names.length === 0) return <p className="panel-empty muted">{t('noMeasurements')}</p>
-  if (v.version !== doc.snapshot.version) return <p className="panel-empty muted">{t('sampleChanged')}</p>
+  if (v.revision !== doc.snapshot.revision) return <p className="panel-empty muted">{t('sampleChanged')}</p>
   const last = v.rows[v.selected ?? v.rows.length - 1]
   return (
     <div className="values">

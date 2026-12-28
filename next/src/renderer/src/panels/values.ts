@@ -3,7 +3,8 @@ import type { Box, Drawing } from '../protocol'
 
 type Signals = { names: string[]; bits: number[] }
 export type Recording = Signals & {
-  version: number
+  /** The circuit that was measured. A save does not change its revision. */
+  revision: number
   box: Box | null
   rows: string[][]
   drawings: Drawing[]
@@ -33,8 +34,14 @@ export function clearValues(docId: number): void {
   useValuesStore.setState({ byDoc })
 }
 
-export function resetValues(docId: number, signals: Signals, version: number, box: Box | null): void {
-  save(docId, { ...signals, version, box, rows: [], drawings: [], selected: null, offset: 0 })
+export function resetValues(docId: number, signals: Signals, revision: number, box: Box | null): void {
+  save(docId, { ...signals, revision, box, rows: [], drawings: [], selected: null, offset: 0 })
+}
+
+/** True while the drawing of a past step covers the circuit. */
+export function isPastShown(doc: { id: number; snapshot: { revision: number } }): boolean {
+  const r = useValuesStore.getState().byDoc[doc.id]
+  return !!r && r.selected !== null && r.revision === doc.snapshot.revision
 }
 
 export function selectSample(docId: number, index: number | null): void {

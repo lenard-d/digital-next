@@ -191,7 +191,7 @@ export function applyFrame(f: SimFrame): void {
   if (f.elements) cacheItems(f.elements)
   if (f.wires) cacheItems(f.wires)
   if (f.svgs) for (const [k, v] of Object.entries(f.svgs)) svgCache.set(k, v)
-  if (f.signals) resetValues(f.docId, f.signals, doc.snapshot.version, circuitBox(f.elements ?? [], f.wires ?? []))
+  if (f.signals) resetValues(f.docId, f.signals, doc.snapshot.revision, circuitBox(f.elements ?? [], f.wires ?? []))
   if (f.rows) appendValues(f.docId, f.rows, f.drawings)
   const prev = doc.sim
   const elements = f.elements ?? prev?.elements ?? doc.snapshot.elements
