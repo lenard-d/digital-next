@@ -837,6 +837,9 @@ input.readonly {
 .cpu-check p {
   margin: var(--space-2) 0 0;
 }
+.cpu-result button {
+  margin-top: var(--space-2);
+}
 .cpu-check .data-table {
   margin: var(--space-2) 0;
 }

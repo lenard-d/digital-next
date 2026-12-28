@@ -156,6 +156,12 @@ function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown
           {t('cpuZero', number(r.zero.stored), r.zero.number)} <code>{r.zero.text}</code>
         </p>
       )}
+      {onShow && (
+        <button type="button" onClick={onShow}>
+          {t('cpuShow')}
+        </button>
+      )}
+      {shown && <p className="muted">{t('cpuShown')}</p>}
       <table className="data-table">
         <thead>
           <tr>
@@ -178,12 +184,6 @@ function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown
           ))}
         </tbody>
       </table>
-      {onShow && (
-        <button type="button" onClick={onShow}>
-          {t('cpuShow')}
-        </button>
-      )}
-      {shown && <p className="muted">{t('cpuShown')}</p>}
     </>
   )
 }
