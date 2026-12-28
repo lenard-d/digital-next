@@ -5,12 +5,13 @@ import type { Snapshot } from '../protocol'
 import type { Pt, View } from './geometry'
 import './wiring.css'
 
-type Finding = Pt & { kind: 'open' | 'gap' | 'shared' | 'error'; detail: string }
+type Finding = Pt & { kind: 'open' | 'gap' | 'nearOutput' | 'shared' | 'error'; detail: string }
 
 function explain(f: Finding): string {
   switch (f.kind) {
     case 'open': return t('wiringOpen', f.detail)
     case 'gap': return t('wiringGap', f.detail)
+    case 'nearOutput': return t('wiringNearOutput')
     case 'shared': return t('wiringShared')
     case 'error': return f.detail
   }
@@ -21,7 +22,7 @@ const Marks = memo(function Marks({ items, view, active }: { items: Finding[]; v
     <svg className="wiring-marks" aria-hidden="true">
       {items.map((f, i) => (
         <circle key={i} cx={view.x + f.x * view.scale} cy={view.y + f.y * view.scale}
-          stroke={f.kind === 'shared' ? 'var(--accent)' : 'var(--danger)'} r={active === i ? 10 : 6} />
+          stroke={f.kind === 'shared' || f.kind === 'nearOutput' ? 'var(--accent)' : 'var(--danger)'} r={active === i ? 10 : 6} />
       ))}
     </svg>
   )

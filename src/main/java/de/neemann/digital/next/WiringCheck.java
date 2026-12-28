@@ -71,8 +71,13 @@ final class WiringCheck {
         Model model = new Model().setRootPath(copy.getOrigin()).setAllowGlobalValues(true);
         for (Net net : nets)
             connect(net, model);
-        for (ModelEntry entry : creator)
+        for (ModelEntry entry : creator) {
             checkInputs(entry);
+            if (entry.getVisualElement() == entry.getContainingVisualElement())
+                for (Pin pin : entry.getPins())
+                    if (pin.getDirection() == Pin.Direction.output && nearEnd(pin.getPos()) && nets.getNetOfPin(pin) == null)
+                        add(pin.getPos(), "nearOutput", pin.getName());
+        }
     }
 
     private void connect(Net net, Model model) {

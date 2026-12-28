@@ -38,7 +38,8 @@ public class WiringCheckTest extends TestCase {
         JSONArray result = inspect(doc);
         checked++;
         for (int i = 0; i < result.length(); i++) {
-            if ("shared".equals(result.getJSONObject(i).getString("kind")))
+            String kind = result.getJSONObject(i).getString("kind");
+            if ("shared".equals(kind) || "nearOutput".equals(kind))
                 continue;
             try {
                 DocumentSession reference = new DocumentSession(2, file);
@@ -58,6 +59,14 @@ public class WiringCheckTest extends TestCase {
         doc.getCircuit().add(new Wire(new Vector(80, 0), new Vector(100, 0)));
         assertEquals(0, inspect(doc).length());
         assertNull(doc.getCircuit().getWires().get(0).getValue());
+    }
+
+    public void testLooseEndNearUnusedOutputIsOnlyAHint() throws Exception {
+        DocumentSession doc = new DocumentSession(1, null);
+        doc.getCircuit().add(part(doc, "In", 0));
+        doc.getCircuit().add(new Wire(new Vector(20, 0), new Vector(100, 0)));
+        assertEquals("nearOutput", inspect(doc).getJSONObject(0).getString("kind"));
+        new ModelCreator(doc.getCircuit(), doc.getLibrary()).createModel(true);
     }
 
     public void testBusAndWidth() throws Exception {
