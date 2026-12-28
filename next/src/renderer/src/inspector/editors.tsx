@@ -231,10 +231,8 @@ function InverterEditor({ id, a, onChange }: Props): React.JSX.Element {
               const next = new Set(inverted)
               if (e.target.checked) next.add(name)
               else next.delete(name)
-              const text = JSON.stringify([...next])
-              draft.type(text)
-              // A refused click goes back, unless a newer click is on its way.
-              void Promise.resolve(draft.send()).then((ok) => ok || draft.text !== text || draft.reset())
+              draft.type(JSON.stringify([...next]))
+              void draft.send(true)
             }}
           />
           {name}

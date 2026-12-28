@@ -25,7 +25,9 @@ export function ComponentHelp({ name }: { name: string }): React.JSX.Element {
   useEffect(() => {
     const n = current || leaves[0]?.name
     if (!n) return
-    core<Help>('lib.help', { name: n, docId: activeDoc()?.id ?? -1 }).then(setHelp).catch(() => setHelp(null))
+    let live = true
+    core<Help>('lib.help', { name: n, docId: activeDoc()?.id ?? -1 }).then((h) => live && setHelp(h)).catch(() => live && setHelp(null))
+    return () => void (live = false)
   }, [current, leaves])
 
   return (

@@ -4,7 +4,8 @@ import { useApply } from '../shell/useApply'
 import type { View } from './geometry'
 import { t } from '../../../shared/i18n'
 
-export type EditValue = { element: number; label: string; bits: number; highZ: boolean; value: string; x: number; y: number }
+/** `run` is the simulation run that the element number belongs to. */
+export type EditValue = { run: number; element: number; label: string; bits: number; highZ: boolean; value: string; x: number; y: number }
 
 /**
  * Sets the value of a multi-bit input while the simulation runs.
@@ -22,7 +23,7 @@ export function InputPopover({ value, view, onClose }: { value: EditValue; view:
 
   const apply = (): void => {
     void send(() =>
-      simCall('sim.setValue', { element: value.element, value: text }).then(
+      simCall('sim.setValue', { element: value.element, value: text }, value.run).then(
         () => true,
         (e: Error) => {
           setError(e.message)

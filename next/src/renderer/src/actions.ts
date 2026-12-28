@@ -268,14 +268,16 @@ export function selectAll(): void {
 
 /**
  * Pin numbering mode: gives an input or output the next number. The mode counts at once, so a second
- * quick click gets another number. A refused click gives its number back, unless the user ended the mode.
+ * quick click gets another number. A refused click gives its number back only if it was the last click of
+ * this mode. Otherwise the number stays unused, because a later click already has the next one.
  */
 export async function numberPin(element: number): Promise<void> {
-  const pin = useStore.getState().pinWizard
-  if (pin === null) return
-  useStore.setState({ pinWizard: pin + 1 })
-  if (await accepted(edit('edit.setPinNumber', { element, pin: String(pin) }))) return
-  useStore.setState((s) => ({ pinWizard: s.pinWizard === null ? null : Math.min(s.pinWizard, pin) }))
+  const wizard = useStore.getState().pinWizard
+  if (!wizard) return
+  const counted = { next: wizard.next + 1 }
+  useStore.setState({ pinWizard: counted })
+  if (await accepted(edit('edit.setPinNumber', { element, pin: String(wizard.next) }))) return
+  useStore.setState((s) => (s.pinWizard === counted ? { pinWizard: { next: wizard.next } } : {}))
 }
 
 // ---------- simulation ----------
@@ -288,7 +290,8 @@ export async function startSim(micro = false): Promise<void> {
     showSimError(d.id, r)
     return
   }
-  useStore.getState().setDoc(d.id, () => ({ selection: EMPTY_SEL, error: null }))
+  // Without the old simulation, the frame starts a new run.
+  useStore.getState().setDoc(d.id, () => ({ selection: EMPTY_SEL, error: null, sim: null }))
   applyFrame(r)
   // Circuits with a terminal or keyboard show their panel right away.
   if (r.io && r.io.length > 0) useStore.setState({ panelOpen: true, panelTab: 'io' })
@@ -317,10 +320,16 @@ export async function toggleSim(micro = false): Promise<void> {
   else await startSim(micro)
 }
 
-export async function simCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-  const d = activeDoc()
-  if (!d?.sim) return null
+/**
+ * Sends a request to a simulation run, by default to that of the active tab. Resolves to null if the run
+ * has ended, also if it ended before the answer.
+ */
+export async function simCall(method: string, params: Record<string, unknown> = {}, run = activeDoc()?.sim?.run): Promise<unknown> {
+  const find = (): DocState | undefined => useStore.getState().docs.find((d) => d.sim && d.sim.run === run)
+  const d = find()
+  if (!d) return null
   const r = await core<unknown>(method, { docId: d.id, ...params })
+  if (!find()) return null
   if (r && typeof r === 'object' && 'docId' in (r as object)) applyFrame(r as SimFrame)
   return r
 }

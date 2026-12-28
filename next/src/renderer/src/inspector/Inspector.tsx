@@ -16,11 +16,13 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
   const single = sel.elements.length === 1 && sel.wires.length === 0 ? sel.elements[0] : null
   const count = sel.elements.length + sel.wires.length
   const target = single ?? (count === 0 ? -1 : null)
-  const [data, setData] = useState<AttrsResult | null>(null)
+  const [data, setData] = useState<(AttrsResult & { part: string }) | null>(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const version = doc.snapshot.version
+  // Each part has its own fields, so text that was refused does not stay for the next part.
+  const part = `${doc.id}-${target}`
 
   useEffect(() => {
     let live = true
@@ -29,7 +31,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
       return
     }
     core<AttrsResult>('doc.attrs', { docId: doc.id, element: target })
-      .then((r) => live && setData(r))
+      .then((r) => live && setData({ ...r, part }))
       .catch(() => live && setData(null))
     return () => {
       live = false
@@ -47,8 +49,8 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
   const apply = (key: string, value: unknown): Promise<boolean> =>
     accepted(edit('doc.setAttrs', { element: target, values: { [key]: value } }, undefined, doc))
 
-  // Each part has its own fields, so text that was refused does not stay for the next part.
-  const part = `${doc.id}-${target}`
+  // Until the answer comes, the fields still show the values of the part before and take no input.
+  const late = data?.part !== part
   const element = single !== null ? doc.snapshot.elements[single] : null
   const locked = !!doc.sim
 
@@ -62,7 +64,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
     const adv = data.attrs.filter((a) => a.secondary)
     body = (
       <>
-        <fieldset disabled={locked} className="attr-list">
+        <fieldset disabled={locked} inert={late} className="attr-list">
           {main.map((a) => (
             <Row key={`${part}-${a.key}`} a={a} onChange={apply} />
           ))}
@@ -74,7 +76,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
               {t('advanced')}
             </button>
             {showAdvanced && (
-              <fieldset disabled={locked} className="attr-list">
+              <fieldset disabled={locked} inert={late} className="attr-list">
                 {adv.map((a) => (
                   <Row key={`${part}-${a.key}`} a={a} onChange={apply} />
                 ))}

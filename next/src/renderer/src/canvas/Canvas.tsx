@@ -88,6 +88,9 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   const wk = sim ? sim.wk : wires.map((w) => w.k)
   const view: View = doc.view ?? { x: size.w / 2, y: size.h / 2, scale: 1 }
 
+  // A later run can have other element numbers.
+  useEffect(() => setEditValue(null), [sim?.run])
+
   const setView = useCallback((v: View) => setDoc(doc.id, () => ({ view: v })), [doc.id, setDoc])
 
   // Track the canvas size and fit the circuit the first time a document is shown.
@@ -224,7 +227,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
 
     if (sim) {
       const onElement = elements.some((el) => el.interactive && p.x >= el.box[0] && p.x <= el.box[2] && p.y >= el.box[1] && p.y <= el.box[3])
-      if (onElement) run(simCall('sim.mouse', { type: 'press', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }))
+      if (onElement) run(simCall('sim.mouse', { type: 'press', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }, sim?.run))
       setGesture({ type: 'sim', sx, sy, world: p, moved: false, onElement, view })
       return
     }
@@ -293,7 +296,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       case 'sim': {
         const moved = g.moved || Math.hypot(sx - g.sx, sy - g.sy) > DRAG_THRESHOLD_PX
         if (g.onElement) {
-          if (moved) run(simCall('sim.mouse', { type: 'drag', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }))
+          if (moved) run(simCall('sim.mouse', { type: 'drag', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }, sim?.run))
         } else if (moved) setView({ ...g.view, x: g.view.x + sx - g.sx, y: g.view.y + sy - g.sy })
         if (moved !== g.moved) setGesture({ ...g, moved })
         return
@@ -349,12 +352,12 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           const base = { x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }
           run(
             (async () => {
-              await simCall('sim.mouse', { type: 'release', ...base })
+              await simCall('sim.mouse', { type: 'release', ...base }, sim?.run)
               if (!g.moved) {
-                const r = (await simCall('sim.mouse', { type: 'click', x: Math.round(g.world.x), y: Math.round(g.world.y), sx: base.sx, sy: base.sy })) as { editValue?: EditValue } | null
-                if (r?.editValue) setEditValue(r.editValue)
+                const r = (await simCall('sim.mouse', { type: 'click', x: Math.round(g.world.x), y: Math.round(g.world.y), sx: base.sx, sy: base.sy }, sim?.run)) as { editValue?: Omit<EditValue, 'run'> } | null
+                if (sim && r?.editValue) setEditValue({ run: sim.run, ...r.editValue })
                 const m = (r as { memory?: { element: number } } | null)?.memory
-                if (m) useStore.setState({ memoryOf: m.element })
+                if (sim && m) useStore.setState({ memoryOf: { run: sim.run, element: m.element } })
               }
             })(),
           )
@@ -657,7 +660,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       {empty && !sim && <EmptyState />}
       {editValue && (
         <InputPopover
-          key={editValue.element}
+          key={`${editValue.run}-${editValue.element}`}
           value={editValue}
           view={view}
           onClose={() => {

@@ -81,11 +81,13 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
       }),
     )
 
+  const [session] = useState(() => useStore.getState().analysisSession)
   const openNewDoc = async (s: Snapshot): Promise<void> => {
     useStore.getState().addDoc(s)
     const lib = await core('lib.tree', { docId: s.docId })
     useStore.getState().setDoc(s.docId, () => ({ library: lib as DocState['library'] }))
-    hideTableSheet()
+    // Not a sheet that the user opened in the meantime.
+    if (useStore.getState().analysisSession === session) hideTableSheet()
   }
 
   const create = (circuitMode: string): void => run(core<Snapshot>('table.createCircuit', { tableId, mode: circuitMode }).then(openNewDoc))

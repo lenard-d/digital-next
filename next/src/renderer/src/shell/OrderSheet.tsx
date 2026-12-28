@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n'
 import { CloseIcon } from './Icon'
 import { useApply } from './useApply'
 
-/** Puts inputs, outputs or measured values into an order. Replaces Digital's order dialog. */
+/** Puts inputs, outputs or measured values into an order. Replaces Digital's order dialog. Give each circuit and kind its own React key. */
 export function OrderSheet({ doc, kind }: { doc: DocState; kind: 'inputs' | 'outputs' | 'measurements' }): React.JSX.Element {
   const close = (): void => useStore.setState({ orderKind: null })
   const [names, setNames] = useState<string[] | null>(null)
@@ -28,7 +28,7 @@ export function OrderSheet({ doc, kind }: { doc: DocState; kind: 'inputs' | 'out
   }
 
   const apply = (): void => {
-    if (names) void send(() => accepted(edit('edit.setOrder', { kind, names })))
+    if (names) void send(() => accepted(edit('edit.setOrder', { kind, names }, undefined, doc)))
   }
 
   const title = t(kind === 'inputs' ? 'orderInputs' : kind === 'outputs' ? 'orderOutputs' : 'orderMeasurements').replace(/\s*…$/, '')
