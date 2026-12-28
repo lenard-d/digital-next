@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { run, simCall } from '../actions'
+import { simCall } from '../actions'
+import { useApply } from '../shell/useApply'
 import type { View } from './geometry'
 import { t } from '../../../shared/i18n'
 
@@ -12,6 +13,7 @@ export type EditValue = { element: number; label: string; bits: number; highZ: b
 export function InputPopover({ value, view, onClose }: { value: EditValue; view: View; onClose: () => void }): React.JSX.Element {
   const [text, setText] = useState(value.value)
   const [error, setError] = useState<string | null>(null)
+  const { busy, apply: send } = useApply(onClose)
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -19,10 +21,14 @@ export function InputPopover({ value, view, onClose }: { value: EditValue; view:
   }, [])
 
   const apply = (): void => {
-    run(
-      simCall('sim.setValue', { element: value.element, value: text })
-        .then(onClose)
-        .catch((e: Error) => setError(e.message)),
+    void send(() =>
+      simCall('sim.setValue', { element: value.element, value: text }).then(
+        () => true,
+        (e: Error) => {
+          setError(e.message)
+          return false
+        },
+      ),
     )
   }
 
@@ -37,6 +43,7 @@ export function InputPopover({ value, view, onClose }: { value: EditValue; view:
         id="dn-input-value"
         ref={input}
         value={text}
+        readOnly={busy}
         spellCheck={false}
         onChange={(e) => {
           setText(e.target.value)
@@ -56,13 +63,13 @@ export function InputPopover({ value, view, onClose }: { value: EditValue; view:
         {value.bits <= 8 && (
           <div className="quick">
             {['0', '1', ...(max !== null && max > 1 ? [String(max)] : []), ...(value.highZ ? ['Z'] : [])].map((q) => (
-              <button key={q} type="button" onClick={() => setText(q)}>
+              <button key={q} type="button" disabled={busy} onClick={() => setText(q)}>
                 {q}
               </button>
             ))}
           </div>
         )}
-        <button type="button" className="primary" onClick={apply}>
+        <button type="button" className="primary" disabled={busy} onClick={apply}>
           {t('apply')}
         </button>
       </div>

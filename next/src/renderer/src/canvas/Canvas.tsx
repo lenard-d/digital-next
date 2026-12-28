@@ -1,13 +1,13 @@
 import { useWireTrace, WireTrace } from './WireTrace'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { svgCache, useStore, type DocState, type Selection, EMPTY_SEL } from '../store'
-import { edit, openPath, rememberElement, run, simCall, toggleSim } from '../actions'
+import { edit, numberPin, openPath, run, simCall, toggleSim } from '../actions'
 import {
   bodyBox, circuitBox, fitView, GRID, hitConnector, hitElement, hitWire, itemsInBox, normBox, route, snap, snapPt, toWorld, zoomAt,
   type Pt, type View,
 } from './geometry'
-import { cancelFloating, useInsert, type Floating } from './insert'
-import type { ElementInfo, Snapshot, WireInfo } from '../protocol'
+import { cancelFloating, place, useInsert, type Floating } from './insert'
+import type { ElementInfo, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
 import { t } from '../../../shared/i18n'
 import { CircuitNotes } from '../notes/CircuitNotes'
@@ -173,20 +173,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
 
   const placeFloating = async (p: Pt, keep: boolean): Promise<void> => {
     const f = useInsert.getState().floating
-    if (!f) return
-    const o = floatingOrigin(f, p)
-    if (f.kind === 'element') {
-      rememberElement(f.name)
-      const s = await edit('doc.insertElement', { name: f.name, x: o.x, y: o.y, rot: f.rot })
-      if (s) select({ elements: [s.elements.length - 1], wires: [] })
-      if (!keep) cancelFloating()
-      else useInsert.getState().set({ ...f, dragging: false })
-    } else {
-      const before = doc.snapshot
-      const s = await edit('doc.paste', { text: f.text, dx: o.x, dy: o.y })
-      if (s) select(newItems(before, s))
-      cancelFloating()
-    }
+    if (f) await place(floatingOrigin(f, p), keep)
   }
 
   // A component dragged out of the palette is placed where the pointer is released.
@@ -254,12 +241,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
 
     const mods = e.shiftKey || e.metaKey
     const ei = hitElement(elements, p)
-    const wizard = useStore.getState().pinWizard
-    if (wizard !== null) {
+    if (useStore.getState().pinWizard !== null) {
       // Pin numbering mode: each click on an input or output gives it the next number.
       const el = ei >= 0 ? elements[ei] : null
       if (el && (el.name === 'In' || el.name === 'Out' || el.name === 'Clock')) {
-        run(edit('edit.setPinNumber', { element: ei, pin: String(wizard) }).then(() => useStore.setState({ pinWizard: wizard + 1 })))
+        run(numberPin(ei))
       }
       return
     }
@@ -671,6 +657,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       {empty && !sim && <EmptyState />}
       {editValue && (
         <InputPopover
+          key={editValue.element}
           value={editValue}
           view={view}
           onClose={() => {
@@ -779,13 +766,6 @@ function toggle(sel: Selection, kind: 'elements' | 'wires', i: number): Selectio
 
 function union(a: number[], b: number[]): number[] {
   return [...new Set([...a, ...b])]
-}
-
-/** Items added by an edit: indices at the end of the new snapshot. */
-function newItems(before: Snapshot, after: Snapshot): Selection {
-  const el: number[] = []
-  for (let i = before.elements.length; i < after.elements.length; i++) el.push(i)
-  return { elements: el, wires: [] }
 }
 
 /**

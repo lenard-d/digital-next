@@ -18,8 +18,10 @@ import java.io.File;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -33,7 +35,7 @@ public class SidecarTest extends TestCase {
     @Override
     protected void setUp() {
         out = new ByteArrayOutputStream();
-        sidecar = new Sidecar(new Protocol(new PrintStream(out, true)));
+        sidecar = new Sidecar(new Protocol(new PrintStream(out, true)), 1);
     }
 
     private JSONObject call(String method, JSONObject params) {
@@ -58,6 +60,17 @@ public class SidecarTest extends TestCase {
         for (int i = 0; i < kv.length; i += 2)
             o.put((String) kv[i], kv[i + 1]);
         return o;
+    }
+
+    public void testNoIdIsUsedTwiceAfterARestart() {
+        List<Integer> ids = new ArrayList<>();
+        for (int firstId : new int[]{1, 1000001}) {
+            sidecar = new Sidecar(new Protocol(new PrintStream(out, true)), firstId);
+            ids.add(call("doc.new", p()).getInt("docId"));
+            ids.add(call("fsm.new", p()).getInt("fsmId"));
+            ids.add(call("table.new", p()).getInt("tableId"));
+        }
+        assertEquals("" + ids, 6, new HashSet<>(ids).size());
     }
 
     public void testComparisonWithOpenedVersionChangesNothing() throws Exception {

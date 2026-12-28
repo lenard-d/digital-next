@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { core } from '../api'
 import type { Preview, WireInfo } from '../protocol'
+import { edit, rememberElement } from '../actions'
 import { activeDoc } from '../store'
+import type { Pt } from './geometry'
 
 /**
  * A floating item that follows the pointer until the user places it:
@@ -39,3 +41,18 @@ export async function beginPaste(text: string): Promise<boolean> {
 }
 
 export const cancelFloating = (): void => useInsert.getState().set(null)
+
+/** Inserts the floating item at `o`. With `keep` it stays for the next copy. */
+export async function place(o: Pt, keep: boolean): Promise<void> {
+  const store = useInsert.getState()
+  let f = store.floating
+  if (!f) return
+  if (f.kind === 'element') {
+    if (keep && f.dragging) store.set((f = { ...f, dragging: false }))
+    rememberElement(f.name)
+    await edit('doc.insertElement', { name: f.name, x: o.x, y: o.y, rot: f.rot }, 'newParts')
+    if (keep) return
+  } else await edit('doc.paste', { text: f.text, dx: o.x, dy: o.y }, 'newParts')
+  // The user can have started another insert since.
+  if (useInsert.getState().floating === f) cancelFloating()
+}

@@ -1,8 +1,8 @@
-import { expect, test, type ElectronApplication } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { command, drag, launch, quit } from './app'
+import { command, delayAnswers, drag, launch, quit } from './app'
 
 test('notes move independently of their arrow and leave the circuit alone', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'dn-notes-')), 'Signal.dig')
@@ -66,20 +66,6 @@ test('notes move independently of their arrow and leave the circuit alone', asyn
     await quit(app)
   }
 })
-
-/** The core works as usual, but the window gets the answers to `method` only after 1.5 seconds. */
-async function delayAnswers(app: ElectronApplication, method: string): Promise<void> {
-  await app.evaluate(({ ipcMain }, slow) => {
-    type Handler = (e: unknown, method: string, params: unknown) => Promise<unknown>
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
-    const request = handlers.get('sidecar:request')!
-    handlers.set('sidecar:request', async (e, m, params) => {
-      const answer = await request(e, m, params)
-      if (m === slow) await new Promise((resolve) => setTimeout(resolve, 1500))
-      return answer
-    })
-  }, method)
-}
 
 test('a late answer does not drop typed text or overwrite an undo', async () => {
   const { app, win } = await launch()

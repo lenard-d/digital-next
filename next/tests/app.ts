@@ -79,3 +79,17 @@ export async function clickElement(win: Page, index: number): Promise<void> {
   const b = (await win.locator('.elements > g').nth(index).boundingBox())!
   await win.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
 }
+
+/** The core works as usual, but the window gets the answers to `method` only after 1.5 seconds. */
+export async function delayAnswers(app: ElectronApplication, method: string): Promise<void> {
+  await app.evaluate(({ ipcMain }, slow) => {
+    type Handler = (e: unknown, method: string, params: unknown) => Promise<unknown>
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+    const request = handlers.get('sidecar:request')!
+    handlers.set('sidecar:request', async (e, m, params) => {
+      const answer = await request(e, m, params)
+      if (m === slow) await new Promise((resolve) => setTimeout(resolve, 1500))
+      return answer
+    })
+  }, method)
+}

@@ -84,13 +84,24 @@ export function applySnapshot(s: Snapshot, selection?: Selection): void {
   }))
 }
 
-/** The same parts and wires in a new snapshot. */
+/** The same parts and wires in a new snapshot. Returns the same object if the numbers stay. */
 function followSelection(sel: Selection, s: Snapshot): Selection {
-  const wires = new Set(sel.wires.flatMap((i) => s.wireMap?.[i] ?? [i]))
-  return {
-    elements: sel.elements.filter((i) => i < s.elements.length),
-    wires: [...wires].filter((i) => i < s.wires.length),
-  }
+  const elements = sel.elements.filter((i) => i < s.elements.length)
+  const wires = [...new Set(sel.wires.flatMap((i) => s.wireMap?.[i] ?? [i]))].filter((i) => i < s.wires.length)
+  return String(elements) === String(sel.elements) && String(wires) === String(sel.wires) ? sel : { elements, wires }
+}
+
+/** Selections of new parts. The next new parts replace them, but not a selection that the user made. */
+const newPartSelections = new WeakSet<Selection>()
+
+/** Selects the parts that an insert added, unless the user selected something else since `sent`. */
+function selectNewParts(docId: number, s: Snapshot, sent: Selection): Selection | undefined {
+  const d = useStore.getState().docs.find((x) => x.id === docId)
+  if (!d || (d.selection !== sent && !newPartSelections.has(d.selection))) return undefined
+  // New parts are at the end.
+  const selection = { elements: s.elements.map((_, i) => i).slice(d.snapshot.elements.length), wires: [] }
+  newPartSelections.add(selection)
+  return selection
 }
 
 /**
@@ -99,7 +110,7 @@ function followSelection(sel: Selection, s: Snapshot): Selection {
  * Parts in `params` are indices. The version tells the core which circuit they belong to, and it
  * refuses them if an earlier edit has removed or reordered parts. The result is then null.
  */
-export async function edit(method: string, params: Record<string, unknown>, selection?: Selection, d = activeDoc()): Promise<Snapshot | null> {
+export async function edit(method: string, params: Record<string, unknown>, selection?: Selection | 'newParts', d = activeDoc()): Promise<Snapshot | null> {
   if (!d) return null
   if (d.sim) {
     toast(t('editLocked'))
@@ -111,7 +122,7 @@ export async function edit(method: string, params: Record<string, unknown>, sele
       toast(t('editOutdated'), 'error')
       return null
     }
-    if (s) applySnapshot(s, selection)
+    if (s) applySnapshot(s, selection === 'newParts' ? selectNewParts(d.id, s, d.selection) : selection)
     return s
   })
 }
@@ -253,6 +264,18 @@ export function selectAll(): void {
   useStore.getState().setDoc(d.id, () => ({
     selection: { elements: d.snapshot.elements.map((_, i) => i), wires: d.snapshot.wires.map((_, i) => i) },
   }))
+}
+
+/**
+ * Pin numbering mode: gives an input or output the next number. The mode counts at once, so a second
+ * quick click gets another number. A refused click gives its number back, unless the user ended the mode.
+ */
+export async function numberPin(element: number): Promise<void> {
+  const pin = useStore.getState().pinWizard
+  if (pin === null) return
+  useStore.setState({ pinWizard: pin + 1 })
+  if (await accepted(edit('edit.setPinNumber', { element, pin: String(pin) }))) return
+  useStore.setState((s) => ({ pinWizard: s.pinWizard === null ? null : Math.min(s.pinWizard, pin) }))
 }
 
 // ---------- simulation ----------
