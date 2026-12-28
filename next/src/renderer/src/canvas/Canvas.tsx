@@ -783,7 +783,8 @@ export function isTyping(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null
   if (!el) return false
   const tag = el.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+  // The inspector has the focus itself only while it waits for the field that the user asked for.
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable || el.classList.contains('inspector')
 }
 
 /** Maps a browser key to the Java AWT key code that Digital uses for button shortcuts. */

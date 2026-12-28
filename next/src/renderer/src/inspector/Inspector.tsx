@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronIcon } from '../shell/Icon'
 import { core } from '../api'
 import { accepted, edit, openPath, run } from '../actions'
@@ -38,19 +38,55 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
     }
   }, [doc.id, target, version])
 
-  useEffect(() => {
-    const focus = (): void => {
-      rootRef.current?.querySelector<HTMLElement>('input, select, textarea')?.focus()
+  // Until the answer comes, the fields still show the values of the part before and take no input.
+  const late = target !== null && data?.part !== part
+
+  // The user can ask for a field before it is ready. The inspector itself then has the focus, so the
+  // next key does not act on the circuit (see isTyping), and passes it on when the field is ready.
+  const wanted = useRef<{ part: string; id?: string } | null>(null)
+  const focusField = (id?: string): void => {
+    const root = rootRef.current!
+    if (late) {
+      wanted.current = { part, id }
+      root.tabIndex = -1
+      root.focus()
+    } else {
+      const fields = [...root.querySelectorAll<HTMLElement>('input, select, textarea')]
+      ;(fields.find((f) => f.id === id) ?? fields[0])?.focus()
     }
+  }
+  useLayoutEffect(() => {
+    const field = wanted.current
+    if (late || !field) return
+    wanted.current = null
+    const root = rootRef.current!
+    if (document.activeElement === root) {
+      root.blur()
+      if (field.part === part) focusField(field.id)
+    }
+    root.removeAttribute('tabindex')
+  }, [late, part])
+  useEffect(() => {
+    const focus = (): void => focusField()
     window.addEventListener('dn-inspector-focus', focus)
     return () => window.removeEventListener('dn-inspector-focus', focus)
-  }, [])
+  })
+
+  /** A press on a field that is not ready. Such a field gets no events itself. */
+  const onMouseDown = (e: React.MouseEvent): void => {
+    if (!late) return
+    const field = [...rootRef.current!.querySelectorAll<HTMLElement>('.attr-list :is(input, select, textarea):enabled')].find((f) => {
+      const r = f.getBoundingClientRect()
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+    })
+    if (!field) return
+    e.preventDefault()
+    focusField(field.id)
+  }
 
   const apply = (key: string, value: unknown): Promise<boolean> =>
     accepted(edit('doc.setAttrs', { element: target, values: { [key]: value } }, undefined, doc))
 
-  // Until the answer comes, the fields still show the values of the part before and take no input.
-  const late = data?.part !== part
   const element = single !== null ? doc.snapshot.elements[single] : null
   const locked = !!doc.sim
 
@@ -89,7 +125,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
   }
 
   return (
-    <aside className="inspector" ref={rootRef} aria-label={t('properties')}>
+    <aside className="inspector" ref={rootRef} onMouseDown={onMouseDown} aria-label={t('properties')}>
       <header className="inspector-head">
         <h2>{target === -1 ? t('circuit') : (data?.title ?? (target === null ? t('properties') : ''))}</h2>
         {data?.help && (

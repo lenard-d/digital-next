@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -434,5 +434,88 @@ test('late settings do not appear on the other settings page', async () => {
   await expect(list.locator('.setting')).not.toHaveCount(0)
   await release(app, settings)
   expect(await list.innerText()).toBe(general)
+  await quit(app)
+})
+
+const labelField = (win: Page): Locator => win.locator('#attr-Label')
+
+/** Selects a part and waits until its properties are loaded. */
+async function select(win: Page, i: number, name: string): Promise<void> {
+  await clickElement(win, i)
+  await expect(labelField(win)).toHaveValue(name)
+}
+
+test('a double click on a part that is still loading leads to its first field', async () => {
+  const { app, win } = await launch()
+  const file = circuitFile('Focus', inputs(1))
+  await command(app, 'openPath', file)
+  await select(win, 0, 'A')
+  await hold(app, 'doc.attrs')
+  const b = (await win.locator('.elements > g').nth(1).boundingBox())!
+  await win.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2)
+  await win.keyboard.press('Backspace')
+  await release(app, win)
+  await expect(labelField(win)).toHaveValue('B')
+  await expect(win.locator('.inspector :focus')).toHaveCount(1)
+  await win.keyboard.press('Backspace')
+  await win.waitForTimeout(300)
+  expect(await labels(win, file)).toEqual(['A', 'B', 'C'])
+  await quit(app)
+})
+
+test('a click on a field that is still loading leads to this field', async () => {
+  const { app, win } = await launch()
+  const file = circuitFile('Focus', inputs(1))
+  await command(app, 'openPath', file)
+  await select(win, 0, 'A')
+  await hold(app, 'doc.attrs')
+  const box = (await labelField(win).boundingBox())!
+  await clickElement(win, 1)
+  await win.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await win.keyboard.press('Backspace')
+  await release(app, win)
+  await expect(labelField(win)).toBeFocused()
+  await win.keyboard.press('End')
+  await win.keyboard.type('2')
+  await win.keyboard.press('Enter')
+  await expect.poll(() => labels(win, file)).toEqual(['A', 'B2', 'C'])
+
+  // Without a request for a field, Backspace deletes the selected part at once, as before.
+  await select(win, 0, 'A')
+  await hold(app, 'doc.attrs')
+  await clickElement(win, 2)
+  await win.keyboard.press('Backspace')
+  await expect.poll(() => labels(win, file)).toEqual(['A', 'B2'])
+  await release(app, win)
+  await quit(app)
+})
+
+test('the table takes no edits that a new circuit would drop', async () => {
+  const { app, win } = await launch()
+  await command(app, 'tableEditor')
+  const sheet = win.locator('.sheet.analysis')
+  const cell = sheet.locator('td.cell').first()
+  const press = async (): Promise<void> => {
+    const r = (await cell.boundingBox())!
+    await win.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+  }
+  await expect(cell).toHaveText('0')
+
+  // After an error the user can go on at once.
+  const expression = sheet.locator('.expr-input input')
+  await expression.fill('Y = (')
+  await expression.press('Enter')
+  await expect(sheet.getByRole('alert')).toBeVisible()
+  await expect(expression).toBeFocused()
+
+  await hold(app, 'table.createCircuit')
+  await sheet.locator('.create-row .primary').click()
+  await press()
+  await win.keyboard.press('1')
+  await win.waitForTimeout(300)
+  await expect(cell).toHaveText('0')
+  await release(app, win)
+  await expect(sheet).toHaveCount(0)
+  await expect(win.locator('.tab')).toHaveCount(1)
   await quit(app)
 })
