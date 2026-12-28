@@ -11,6 +11,7 @@ import de.neemann.digital.core.element.ElementTypeDescription;
 import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Movable;
+import de.neemann.digital.draw.elements.PinException;
 import de.neemann.digital.draw.elements.VisualElement;
 import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
@@ -222,6 +223,18 @@ public final class Sidecar {
             d.insertWirePath(list);
             return snapshot(d);
         });
+        handlers.put("doc.tidy", p -> {
+            DocumentSession d = editable(p);
+            try {
+                TidyLayout layout = TidyLayout.plan(d.getCircuit(), selection(p), p.getString("label"));
+                if (layout == null)
+                    return snapshot(d).put("unchanged", true);
+                d.modify(layout);
+                return snapshot(d);
+            } catch (PinException unsafe) {
+                throw new IllegalStateException(p.getString("unsafe"));
+            }
+        });
         handlers.put("doc.move", p -> {
             DocumentSession d = editable(p);
             d.moveSelection(selection(p), new Vector(p.optInt("dx"), p.optInt("dy")), p.optInt("rot"));
@@ -229,6 +242,9 @@ public final class Sidecar {
         });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);
+            // An earlier queued edit can change the indices before Cut reaches us.
+            if (p.has("version") && p.getInt("version") != d.getVersion())
+                return JSONObject.NULL;
             d.deleteSelection(selection(p));
             return snapshot(d);
         });
@@ -410,7 +426,7 @@ public final class Sidecar {
     /**
      * Saves a document. With "ifUnchanged" (auto save) a file that another program changed
      * or deleted is not overwritten; the result is then {"conflict": true}.
-     * Other open documents get the new version of the file as a subcircuit.
+     * Other open documents that use the file as a subcircuit are rendered again.
      *
      * @param p the parameters: docId, path (optional), ifUnchanged (optional)
      * @return the snapshot or the conflict
@@ -422,18 +438,17 @@ public final class Sidecar {
         File target = path != null ? new File(path) : d.getFile();
         if (target == null)
             throw new IOException("no file name");
-        if (p.optBoolean("ifUnchanged") && target.equals(d.getFile()) && d.changedOnDisk())
+        if (!p.optBoolean("ifUnchanged") || !target.equals(d.getFile()))
+            d.save(target);
+        else if (!d.saveIfUnchanged())
             return new JSONObject().put("conflict", true);
-        d.save(target);
         for (DocumentSession other : docs.values()) {
             if (other == d)
                 continue;
             if (simulations.containsKey(other.getId()))
                 other.fileSavedLater(target);
-            else {
-                other.fileSaved(target);
+            else if (other.fileSaved(target))
                 protocol.event("doc.changed", snapshot(other));
-            }
         }
         return snapshot(d);
     }
@@ -448,6 +463,7 @@ public final class Sidecar {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
         o.put("version", d.getVersion());
+        o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());
         o.put("canUndo", d.getUndo().undoAvailable());

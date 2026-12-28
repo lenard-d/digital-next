@@ -52,6 +52,8 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 
 ## Bearbeiten
 
+**Aufräumen.** Entfernt Umwege und richtet Bauteile mit einem Anschluss um höchstens zwei Rastereinheiten aus. Gerade Leitungen bleiben gerade. Verzweigungen bleiben stehen. Ohne Auswahl gilt der Befehl für die ganze Schaltung. Die Prüfung vergleicht die verbundenen Pins. Bei einem Konflikt bleibt alles unverändert. Einmal Widerrufen stellt das Layout wieder her.
+
 | Funktion | Status | Digital Next |
 |---|---|---|
 | Bauteil einfügen | besser | Palette mit Symbolen und Suche, "Zuletzt verwendet", ⌘K. |

@@ -39,10 +39,10 @@ export function AttrEditor({ id, a, onChange }: Props): React.JSX.Element {
         </div>
       )
     case 'int':
-    case 'long':
       return <NumberEditor id={id} a={a} onChange={onChange} />
     case 'string':
     case 'invalue':
+    case 'long': // 64 bits do not fit into a JavaScript number; the core reads the text
       return <TextEditor id={id} a={a} onChange={onChange} />
     case 'text':
       return <AreaEditor id={id} a={a} onChange={onChange} rows={4} />

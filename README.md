@@ -8,6 +8,7 @@ Digital Next keeps Digital's simulation core and file format and replaces the Sw
 ## What is different
 
 - **Edit like a modern editor:** drag parts from a searchable palette, drag wires from pins, branch from any wire, move parts with their wires attached, undo everything.
+- **Tidy:** remove detours and straighten short offsets in the selection or the whole circuit. Only single-pin parts can move, by up to two grid steps. Digital checks pin connections before it applies the edit. Undo restores the layout in one step.
 - **Properties next to the canvas:** no modal dialogs; every change applies at once.
 - **Auto save:** a circuit or state machine with a file saves itself one second after the last change. **File > Auto Save** turns it off. **File > Revert to Opened Version** brings back the file as it was when you opened it; undo brings your changes back.
 - **Simulation without extra windows:** values, timing diagram, terminal, keyboard, LED matrix, graphics card, VGA and RAM contents live in panels.

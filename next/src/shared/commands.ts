@@ -7,6 +7,7 @@ import type { StringKey } from './i18n'
 export type CommandId =
   | 'new' | 'open' | 'save' | 'saveAs' | 'autoSave' | 'revertToOpened' | 'closeTab'
   | 'exportSvg' | 'exportPng' | 'exportPngLarge' | 'exportVhdl' | 'exportVerilog'
+  | 'tidy'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'rotate'
   | 'find' | 'circuitSettings'
   | 'zoomIn' | 'zoomOut' | 'fit' | 'actualSize'
@@ -75,6 +76,7 @@ export const MENUS: MenuSpec[] = [
       { id: 'delete', label: 'delete', accelerator: 'Backspace', displayOnly: true },
       { id: 'selectAll', label: 'selectAll', accelerator: 'CmdOrCtrl+A', displayOnly: true },
       'separator',
+      { id: 'tidy', label: 'tidy' },
       { id: 'rotate', label: 'rotate', accelerator: 'R', displayOnly: true },
       { id: 'find', label: 'find', accelerator: 'CmdOrCtrl+F' },
       'separator',

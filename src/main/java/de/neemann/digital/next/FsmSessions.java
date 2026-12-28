@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -39,9 +40,8 @@ public final class FsmSessions {
     private static final class Session {
         private FSM fsm;
         private File file;
-        /** Modification time and size of the file when it was loaded or saved. */
-        private long stamp;
-        private long size;
+        /** Content of the file as last loaded or saved; null for a new machine. */
+        private byte[] knownContent;
         private final ArrayList<String> undo = new ArrayList<>();
         private final ArrayList<String> redo = new ArrayList<>();
         /** The machine as last opened or saved; "modified" compares against it, so undo back to it is clean. */
@@ -72,11 +72,10 @@ public final class FsmSessions {
         handlers.put("fsm.open", p -> {
             Session s = new Session();
             s.file = new File(p.getString("path"));
-            s.fsm = FSM.loadFSM(s.file);
+            s.knownContent = Files.readAllBytes(s.file.toPath());
+            s.fsm = FSM.loadFSM(new ByteArrayInputStream(s.knownContent));
             s.saved = xml(s.fsm);
             s.opened = s.saved;
-            s.stamp = s.file.lastModified();
-            s.size = s.file.length();
             return f.add(s);
         });
         handlers.put("fsm.save", p -> {
@@ -85,11 +84,10 @@ public final class FsmSessions {
             if (target == null)
                 throw new IOException("no file name");
             // Auto save asks for this: it never overwrites a change made by another program.
-            if (p.optBoolean("ifUnchanged") && target.equals(s.file) && (!target.exists() || target.lastModified() != s.stamp || target.length() != s.size))
+            byte[] written = SafeFile.write(target, s.fsm::save, p.optBoolean("ifUnchanged") && target.equals(s.file) ? s.knownContent : null);
+            if (written == null)
                 return new JSONObject().put("conflict", true);
-            SafeFile.write(target, s.fsm::save);
-            s.stamp = target.lastModified();
-            s.size = target.length();
+            s.knownContent = written;
             s.file = target;
             s.saved = xml(s.fsm);
             return f.describe(p.getInt(ID));

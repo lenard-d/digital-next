@@ -21,6 +21,8 @@ import de.neemann.digital.draw.graphics.GraphicMinMax;
 import de.neemann.digital.draw.graphics.TransformRotate;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
+import de.neemann.digital.draw.library.ElementNotFoundException;
+import de.neemann.digital.draw.library.ElementTypeDescriptionCustom;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.gui.Settings;
 import de.neemann.digital.gui.components.CircuitComponent;
@@ -37,10 +39,13 @@ import de.neemann.digital.undo.Modifications;
 import de.neemann.digital.undo.ModifyException;
 import de.neemann.digital.undo.UndoManager;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 import static de.neemann.digital.draw.shapes.GenericShape.SIZE;
@@ -55,9 +60,10 @@ public final class DocumentSession {
     private final ShapeFactory shapeFactory;
     private final UndoManager<Circuit> undo;
     private File file;
+    private int saves;
     private int version;
-    private long loadedStamp;
-    private long loadedSize;
+    /** Content of the file as last loaded or saved; null for a new circuit. */
+    private byte[] knownContent;
     private final ArrayList<File> savedDuringSimulation = new ArrayList<>();
     /** The circuit as it was on disk when it was opened; null for a new circuit. Never modified. */
     private Circuit opened;
@@ -76,14 +82,20 @@ public final class DocumentSession {
         Circuit circuit;
         if (file != null) {
             library.setRootFilePath(file.getParentFile());
-            circuit = Circuit.loadCircuit(file, shapeFactory);
-            loadedStamp = file.lastModified();
-            loadedSize = file.length();
+            circuit = load(file);
             opened = circuit.createDeepCopy();
         } else
             circuit = new Circuit();
         this.file = file;
         undo = new UndoManager<>(circuit);
+    }
+
+    private Circuit load(File source) throws IOException {
+        byte[] content = Files.readAllBytes(source.toPath());
+        Circuit circuit = Circuit.loadCircuit(new ByteArrayInputStream(content), shapeFactory);
+        circuit.setOrigin(source);
+        knownContent = content;
+        return circuit;
     }
 
     /**
@@ -128,6 +140,17 @@ public final class DocumentSession {
     }
 
     /**
+     * Reads the folder with the subcircuits again.
+     *
+     * @throws IOException IOException
+     */
+    public void reloadLibrary() throws IOException {
+        library.updateEntries();
+        getCircuit().clearState();
+        version++;
+    }
+
+    /**
      * @return the shape factory
      */
     public ShapeFactory getShapeFactory() {
@@ -146,6 +169,14 @@ public final class DocumentSession {
      */
     public int getVersion() {
         return version;
+    }
+
+    /**
+     * @return the revision of the circuit. Unlike the version, a save in the same folder does not change it,
+     * so a result with the same revision still belongs to this circuit.
+     */
+    public int getRevision() {
+        return version - saves;
     }
 
     /**
@@ -250,27 +281,38 @@ public final class DocumentSession {
      * @throws ModifyException ModifyException
      */
     public void save(File target) throws IOException, ModifyException {
-        SafeFile.write(target, getCircuit()::save);
-        loadedStamp = target.lastModified();
-        loadedSize = target.length();
+        save(target, null);
+    }
+
+    private boolean save(File target, byte[] expected) throws IOException, ModifyException {
+        byte[] written = SafeFile.write(target, getCircuit()::save, expected);
+        if (written == null)
+            return false;
+        knownContent = written;
         undo.applyWithoutHistory(circuit -> circuit.setOrigin(target));
         undo.saved();
         boolean newRoot = library.getRootFilePath() == null || file == null || !target.getParentFile().equals(file.getParentFile());
+        // Another folder can have other parts, so such a save counts as a change of the circuit.
+        if (!newRoot)
+            saves++;
         file = target;
         library.invalidateElement(target);
         if (newRoot)
             library.setRootFilePath(target.getParentFile());
         version++;
+        return true;
     }
 
     /**
-     * True if another program changed, moved or deleted the file since it was loaded or saved.
-     * Auto save does not overwrite such a file.
+     * Saves the circuit to its own file, but not if another program changed or deleted the
+     * file since it was loaded or saved. Auto save uses this.
      *
-     * @return true if the file on disk is not the one this document knows
+     * @return false if nothing was written because of such a change
+     * @throws IOException     IOException
+     * @throws ModifyException ModifyException
      */
-    public boolean changedOnDisk() {
-        return file != null && (!file.exists() || file.lastModified() != loadedStamp || file.length() != loadedSize);
+    public boolean saveIfUnchanged() throws IOException, ModifyException {
+        return save(file, knownContent);
     }
 
     /**
@@ -280,12 +322,10 @@ public final class DocumentSession {
      * @throws IOException IOException
      */
     public boolean reloadIfChanged() throws IOException {
-        if (file == null || !file.exists() || file.lastModified() == loadedStamp || undo.isModified())
+        if (file == null || !file.exists() || undo.isModified() || SafeFile.hasContent(file, knownContent))
             return false;
         library.invalidateElement(file);
-        Circuit c = Circuit.loadCircuit(file, shapeFactory);
-        loadedStamp = file.lastModified();
-        loadedSize = file.length();
+        Circuit c = load(file);
         opened = c.createDeepCopy();
         undo.setInitial(c);
         version++;
@@ -293,16 +333,48 @@ public final class DocumentSession {
     }
 
     /**
-     * Called when another document saved a file. If this circuit uses it as a subcircuit,
-     * the next render shows the new version.
+     * Called when another document saved a file. The library always gets the new version.
+     * If this circuit uses the file as a subcircuit, the next render shows it.
      *
      * @param saved the saved file
+     * @return true if this circuit uses the file and has to be rendered again
      * @throws IOException IOException
      */
-    public void fileSaved(File saved) throws IOException {
+    public boolean fileSaved(File saved) throws IOException {
+        boolean used = usesFile(getCircuit(), saved.getName(), new HashSet<>());
         library.invalidateElement(saved);
+        if (!used)
+            return false;
         getCircuit().clearState();
         version++;
+        return true;
+    }
+
+    /**
+     * Checks if a circuit uses a file directly or through its subcircuits. Only names are
+     * compared, as in the library. In doubt the answer is true: a generic circuit can choose
+     * its subcircuits by code, and a subcircuit that can not be read can contain anything.
+     */
+    private boolean usesFile(Circuit circuit, String fileName, HashSet<String> visited) {
+        if (circuit.getAttributes().get(Keys.IS_GENERIC))
+            return true;
+        for (VisualElement ve : circuit.getElements()) {
+            // Some old files store a path.
+            String name = new File(ve.getElementName().replace('\\', '/')).getName();
+            if (name.equalsIgnoreCase(fileName))
+                return true;
+            if (!visited.add(name))
+                continue;
+            try {
+                ElementTypeDescription type = library.getElementType(ve.getElementName(), ve.getElementAttributes());
+                if (type instanceof ElementTypeDescriptionCustom
+                        && usesFile(((ElementTypeDescriptionCustom) type).getCircuit(), fileName, visited))
+                    return true;
+            } catch (ElementNotFoundException e) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
