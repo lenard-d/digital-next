@@ -375,6 +375,19 @@ function registerIpc(): void {
     return (['save', 'cancel', 'discard'] as const)[r.response]
   })
 
+  // Invalid text cannot be saved, so there is no "Save" button.
+  ipcMain.handle('dialog:refused-text', async () => {
+    const r = await dialog.showMessageBox(mainWindow!, {
+      type: 'warning',
+      message: t('refusedTitle'),
+      detail: t('refusedBody'),
+      buttons: [t('refusedKeep'), t('refusedClose')],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    return r.response === 1
+  })
+
   // Native context menu for the canvas. Items are command ids; the renderer runs the chosen one.
   ipcMain.handle('menu:context', (_e, items: { id: string; label: string; enabled?: boolean }[]) => {
     const menu = Menu.buildFromTemplate(

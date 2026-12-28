@@ -223,19 +223,39 @@ test('text typed after Enter stays when the answer to Enter comes', async () => 
   await quit(app)
 })
 
-test('a tab with refused text asks before it closes', async () => {
+/** A circuit file with one ROM. */
+function rom(): string {
   const file = join(mkdtempSync(join(tmpdir(), 'dn-text-')), 'Rom.dig')
   writeFileSync(
     file,
     `<?xml version="1.0" encoding="utf-8"?>
 <circuit><version>2</version><attributes/><visualElements><visualElement><elementName>ROM</elementName><elementAttributes/><pos x="200" y="200"/></visualElement></visualElements><wires/><measurementOrdering/></circuit>`,
   )
+  return file
+}
+
+test('ROM data with a bad character shows a message when the user clicks elsewhere', async () => {
   const { app, win } = await launch()
+  await command(app, 'openPath', rom())
+  await clickPart(win, 0)
+  await win.locator('#attr-Data').fill('0x12')
+  const part = await middle(win, 0)
+  await win.mouse.click(part.x + 200, part.y + 150)
+  await expect(win.locator('.toast.error')).toHaveText(/Invalid text in a field|Ungültiger Text in einem Feld/)
+  await quit(app)
+})
+
+test('a tab with refused text asks before it closes', async () => {
+  const { app, win } = await launch()
+  // Click a button by its text, so the test fails if the question does not have it.
   await app.evaluate(({ dialog }) => {
-    const answers = [1, 2] // Cancel, then Don't Save
-    dialog.showMessageBox = async () => ({ response: answers.shift()!, checkboxChecked: false })
+    const answers = [/^(Keep Editing|Weiter bearbeiten)$/, /^(Close Without the Text|Ohne den Text schließen)$/]
+    dialog.showMessageBox = (async (_win: unknown, { buttons }: { buttons: string[] }) => {
+      const answer = answers.shift()!
+      return { response: buttons.length === 2 ? buttons.findIndex((b) => answer.test(b)) : -1, checkboxChecked: false }
+    }) as unknown as typeof dialog.showMessageBox
   })
-  await command(app, 'openPath', file)
+  await command(app, 'openPath', rom())
   await clickPart(win, 0)
   const data = win.locator('#attr-Data')
   await data.fill('not hex')

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AttrInfo } from '../protocol'
 import { dn } from '../api'
 import { t } from '../../../shared/i18n'
+import { toast } from '../store'
 import { useTextDraft, type Accepted } from '../textDraft'
 
 type Props = { id: string; a: AttrInfo; onChange: (v: unknown) => Accepted }
@@ -142,6 +143,7 @@ function DataEditor({ id, a, onChange }: Props): React.JSX.Element {
     const parts = text.split(/[\s,]+/).filter(Boolean)
     if (parts.some((p) => !/^[0-9a-fA-F]+$/.test(p))) {
       setError(true)
+      toast(t('refusedText'), 'error')
       return false
     }
     setError(false)

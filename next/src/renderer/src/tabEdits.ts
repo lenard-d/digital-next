@@ -1,7 +1,6 @@
 import { dn } from './api'
-import { toast, useStore } from './store'
+import { useStore } from './store'
 import { sendTypedText } from './textDraft'
-import { t } from '../../shared/i18n'
 
 /**
  * Edits that a tab has sent to the core, for circuits and state machines.
@@ -50,11 +49,8 @@ export async function closeTabs(tabIds: number[], close: () => Promise<boolean>)
   let closed = false
   try {
     await answerInTime(Promise.allSettled([...pendingEdits].filter(([, id]) => tabIds.includes(id)).map(([edit]) => edit)))
-    // Refused text is only in the field. It cannot be saved, so only "Don't Save" closes the tab.
-    if ((await answerInTime(textAccepted)) === false && (await dn.unsavedDialog(t('refusedText'))) !== 'discard') {
-      toast(t('refusedText'), 'error')
-      return false
-    }
+    // Refused text is only in the field and cannot be saved.
+    if ((await answerInTime(textAccepted)) === false && !(await dn.refusedTextDialog())) return false
     closed = await close()
     return closed
   } finally {
