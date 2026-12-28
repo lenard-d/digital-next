@@ -135,6 +135,8 @@ function Notes({ o }: { o: SwapOption }): React.JSX.Element {
       {o.loose.length > 0 && <div className="hint loose">{t('swapLoose', list(o.loose))}</div>}
       {o.open.length > 0 && <div className="hint">{t('swapOpen', list(o.open))}</div>}
       {o.lost.length > 0 && <div className="hint">{t('swapLost', list(o.lost))}</div>}
+      {o.lostInputs.length > 0 && <div className="hint">{t('swapLostInput', list(o.lostInputs))}</div>}
+      {o.lostOutputs.length > 0 && <div className="hint">{t('swapLostOutput', list(o.lostOutputs))}</div>}
     </>
   )
 }

@@ -103,6 +103,20 @@ final class SwapLayout {
         for (int i = 0; i < oldPins.size(); i++)
             if (isConnected(oldPins.get(i)))
                 shifts.add(oldPins.get(i).sub(newPins.get(i)));
+        List<Wire> best = tryPlaces(shifts);
+        if (best == null) {
+            // A step to the side can move the pins away from a wire that passes there.
+            LinkedHashSet<Vector> more = new LinkedHashSet<>();
+            for (int i = 1; i <= MAX_DETOUR; i++)
+                for (Vector s : shifts)
+                    for (Vector step : new Vector[]{new Vector(1, 0), new Vector(-1, 0), new Vector(0, 1), new Vector(0, -1)})
+                        more.add(s.add(step.mul(SIZE * i)));
+            best = tryPlaces(more);
+        }
+        return best;
+    }
+
+    private List<Wire> tryPlaces(LinkedHashSet<Vector> shifts) {
         List<Wire> best = null;
         Vector bestShift = null;
         int bestCost = Integer.MAX_VALUE;
@@ -189,6 +203,9 @@ final class SwapLayout {
             if (!pins.contains(end))
                 continue;
             List<Wire> here = wiresAt(wires, end);
+            // Another loose end on the same wire has already removed it.
+            if (here.isEmpty())
+                continue;
             Vector far = otherEnd(here.get(0), end);
             Vector step = direction(end, far);
             if (here.size() != 1 || others.contains(end) || step == null)
@@ -271,13 +288,36 @@ final class SwapLayout {
             Vector b = points[i];
             if (a.equals(b))
                 continue;
-            if (direction(a, b) == null)
+            if (direction(a, b) == null || coversPin(a, b))
                 return;
             result.add(new Wire(a, b));
             c += BEND_COST + (crossesPart(a, b) ? OVERLAP_COST / 10 : 0);
             c += bonus < 0 ? 0 : Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
         }
         options.add(new Option(new WireConsistencyChecker(result).check(), Math.max(0, c)));
+    }
+
+    /** A wire over a pin looks connected, and the next wire from this pin would connect it. */
+    private boolean coversPin(Vector a, Vector b) {
+        for (Vector pin : others)
+            // A pin that had a wire over it before the swap is not worse now.
+            if (isInside(pin, a, b) && !isInsideAny(pin, before))
+                return true;
+        for (Vector pin : pinPositions())
+            if (isInside(pin, a, b))
+                return true;
+        return false;
+    }
+
+    private static boolean isInside(Vector pin, Vector a, Vector b) {
+        return direction(a, pin) != null && direction(a, pin).equals(direction(pin, b));
+    }
+
+    private static boolean isInsideAny(Vector pin, List<Wire> wires) {
+        for (Wire w : wires)
+            if (isInside(pin, w.p1, w.p2))
+                return true;
+        return false;
     }
 
     private boolean crossesPart(Vector a, Vector b) {
@@ -303,8 +343,7 @@ final class SwapLayout {
 
     private static boolean isOnAnyWire(Vector pos, List<Wire> wires) {
         for (Wire w : wires)
-            if (pos.equals(w.p1) || pos.equals(w.p2)
-                    || (direction(w.p1, pos) != null && direction(w.p1, pos).equals(direction(pos, w.p2))))
+            if (pos.equals(w.p1) || pos.equals(w.p2) || isInside(pos, w.p1, w.p2))
                 return true;
         return false;
     }
@@ -357,12 +396,16 @@ final class SwapLayout {
             if (!isConnected(oldPins.get(i)) && after.hasWire(pos))
                 return false;
         }
-        if (all)
+        if (all) {
             for (Vector pin : unusedPins) {
                 Vector pos = pin.add(shift);
-                if (after.hasWire(pos) || others.contains(pos))
+                if (after.hasWire(pos) || others.contains(pos) || isInsideAny(pos, wires))
                     return false;
             }
+            for (int i = 0; i < oldPins.size(); i++)
+                if (isInsideAny(target(i), wires) && !isInsideAny(oldPins.get(i), before))
+                    return false;
+        }
         return true;
     }
 

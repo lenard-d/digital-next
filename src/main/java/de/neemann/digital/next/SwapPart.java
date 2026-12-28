@@ -48,6 +48,10 @@ final class SwapPart {
             Arrays.asList(MUX),
             Arrays.asList("Demultiplexer", "Decoder"));
 
+    /** The pins of a circuit that is used as a part. Tests set the inputs by these names too. */
+    private static final List<String> INPUTS = Arrays.asList("In", "Clock");
+    private static final String OUTPUT = "Out";
+
     private final DocumentSession doc;
     private final int[] indices;
 
@@ -113,7 +117,9 @@ final class SwapPart {
                     .put("loose", new JSONArray(r.loosePins))
                     .put("looseWires", new JSONArray(r.looseWires))
                     .put("open", new JSONArray(r.openPins))
-                    .put("lost", new JSONArray(r.lostSettings)));
+                    .put("lost", new JSONArray(r.lostSettings))
+                    .put("lostInputs", new JSONArray(r.lostInputs))
+                    .put("lostOutputs", new JSONArray(r.lostOutputs)));
         }
         return options;
     }
@@ -168,6 +174,7 @@ final class SwapPart {
             if (fresh == null)
                 return null;
             findOpenPins(old, fresh, circuit, r);
+            findLostNames(old, target.name, r);
             elements.set(i, fresh);
             if (wires != null)
                 wires = new SwapLayout(elements, wires, i, old, partners(old, fresh)).findWires();
@@ -175,6 +182,16 @@ final class SwapPart {
         }
         r.wires = wires;
         return r;
+    }
+
+    private static void findLostNames(VisualElement old, String name, Result r) {
+        String label = old.getElementAttributes().getLabel();
+        if (label.isEmpty())
+            return;
+        if (INPUTS.contains(old.getElementName()) && !INPUTS.contains(name))
+            r.lostInputs.add(label);
+        else if (old.getElementName().equals(OUTPUT))
+            r.lostOutputs.add(label);
     }
 
     /** Creates the new part with all settings that both parts have. Returns null if it can not have the same bit width. */
@@ -196,6 +213,9 @@ final class SwapPart {
             } else
                 copy(key, from, to);
         }
+        // Every part of a generic circuit can have this code, but it is not in the list of its type.
+        if (from.contains(Keys.GENERIC))
+            to.set(Keys.GENERIC, from.get(Keys.GENERIC));
         if (target.selectorBits > 0)
             to.set(Keys.SELECTOR_BITS, target.selectorBits);
         if (from.contains(Keys.INVERTER_CONFIG) && to.contains(Keys.INVERTER_CONFIG)) {
@@ -270,6 +290,8 @@ final class SwapPart {
         private final TreeSet<Integer> looseWires = new TreeSet<>();
         private final LinkedHashSet<String> openPins = new LinkedHashSet<>();
         private final LinkedHashSet<String> lostSettings = new LinkedHashSet<>();
+        private final LinkedHashSet<String> lostInputs = new LinkedHashSet<>();
+        private final LinkedHashSet<String> lostOutputs = new LinkedHashSet<>();
     }
 
     /** The parts keep their place in the list, because it is also the order of the pins of a subcircuit. */

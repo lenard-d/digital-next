@@ -18,6 +18,9 @@ export type SwapOption = {
   looseWires: number[]
   open: string[]
   lost: string[]
+  /** Labels that tests and circuits with this circuit as a part can no longer use. */
+  lostInputs: string[]
+  lostOutputs: string[]
 }
 
 export type Swap = { docId: number; version: number; elements: number[]; label: string; options: SwapOption[] }

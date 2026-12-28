@@ -10,6 +10,7 @@ import de.neemann.digital.core.element.PinDescription;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.model.Net;
@@ -231,6 +232,66 @@ public class SwapPartTest extends TestCase {
         assertEquals(before, nets(circuit(doc)));
     }
 
+    /** Pins that lie under a wire without a connection. They look connected. */
+    private static Set<String> coveredPins(Circuit circuit) {
+        TreeSet<String> covered = new TreeSet<>();
+        for (int i = 0; i < circuit.getElements().size(); i++)
+            for (Pin pin : circuit.getElements().get(i).getPins())
+                for (Wire w : circuit.getWires()) {
+                    Vector p = pin.getPos();
+                    boolean inX = w.p1.y == p.y && w.p2.y == p.y && (w.p1.x < p.x) == (p.x < w.p2.x) && w.p1.x != p.x && w.p2.x != p.x;
+                    boolean inY = w.p1.x == p.x && w.p2.x == p.x && (w.p1.y < p.y) == (p.y < w.p2.y) && w.p1.y != p.y && w.p2.y != p.y;
+                    if (inX || inY)
+                        covered.add(i + "." + pin.getName());
+                }
+        return covered;
+    }
+
+    /** The wire of the selector comes from below, where a larger multiplexer has its new inputs. */
+    public void testNoWireOverNewPins() throws Exception {
+        int doc = open("<visualElements>" + part("In", 0, 0) + part("In", 0, 40) + part("In", 0, 80) + part("Multiplexer", 300, 0)
+                + part("Out", 400, 20) + "</visualElements>"
+                + wires(0, 0, 300, 0, 0, 40, 300, 40, 0, 80, 320, 80, 320, 80, 320, 40, 340, 20, 400, 20));
+        Set<String> before = nets(circuit(doc));
+        assertEquals(4, before.size());
+        JSONArray mux = new JSONArray("[3]");
+        assertTrue(option(doc, mux, "Multiplexer", 2).getBoolean("fits"));
+        call("swap.apply", p("docId", doc, "elements", mux, "name", "Multiplexer", "selectorBits", 2));
+        assertEquals("[]", coveredPins(circuit(doc)).toString());
+        assertEquals(before, nets(circuit(doc)));
+    }
+
+    /** A part of a generic circuit has code that is not in the settings of its type. */
+    public void testKeepsGenericCode() throws Exception {
+        int doc = open("<visualElements>" + part("And", 0, 0, "generic", "<string>this.Inputs=int(3);</string>") + "</visualElements>" + wires());
+        call("swap.apply", p("docId", doc, "elements", new JSONArray("[0]"), "name", "NAnd"));
+        assertEquals("this.Inputs=int(3);", circuit(doc).getElements().get(0).getElementAttributes().get(Keys.GENERIC));
+    }
+
+    /** One wire joins two inputs that go away, and there is no free place between them for a shorter wire. */
+    public void testTwoLooseEndsOfOneWire() throws Exception {
+        int doc = open("<visualElements>" + part("Multiplexer", 0, 0, "Selector Bits", "<int>3</int>") + part("Out", 200, 80)
+                + part("In", 0, 80) + "</visualElements>" + wires(0, 60, 0, 100, 40, 80, 200, 80));
+        Set<String> before = nets(circuit(doc));
+        assertTrue(before.toString(), before.contains("[0.in_3<, 0.in_5<]"));
+        JSONArray mux = new JSONArray("[0]");
+        assertTrue(option(doc, mux, "Multiplexer", 1).getBoolean("fits"));
+        call("swap.apply", p("docId", doc, "elements", mux, "name", "Multiplexer", "selectorBits", 1));
+        assertTrue(nets(circuit(doc)).contains("[0.out, 1.in<]"));
+    }
+
+    /** Tests and other circuits use the names of inputs and outputs. */
+    public void testReportsLostNames() throws Exception {
+        int doc = open("<visualElements>" + part("In", 0, 0, "Label", "<string>A</string>") + part("Out", 100, 0, "Label", "<string>Y</string>")
+                + part("In", 0, 100) + "</visualElements>" + wires(0, 0, 100, 0));
+        JSONObject constant = option(doc, new JSONArray("[0]"), "Const", 0);
+        assertEquals("[\"A\"]", constant.getJSONArray("lostInputs").toString());
+        assertEquals("[]", constant.getJSONArray("lostOutputs").toString());
+        assertEquals("[]", option(doc, new JSONArray("[0]"), "Clock", 0).getJSONArray("lostInputs").toString());
+        assertEquals("[\"Y\"]", option(doc, new JSONArray("[1]"), "LED", 0).getJSONArray("lostOutputs").toString());
+        assertEquals("[]", option(doc, new JSONArray("[2]"), "Const", 0).getJSONArray("lostInputs").toString());
+    }
+
     /** Every offered swap in real circuits keeps all other connections. */
     public void testExamplesKeepConnections() throws Exception {
         int[] count = new int[2];
@@ -263,6 +324,7 @@ public class SwapPartTest extends TestCase {
                 continue;
             JSONArray element = new JSONArray().put(i);
             Set<String> before = nets(sidecar.doc(p("docId", doc)).getCircuit());
+            Set<String> coveredBefore = coveredPins(sidecar.doc(p("docId", doc)).getCircuit());
             for (Object o : call("swap.options", p("docId", doc, "elements", element)).getJSONArray("options")) {
                 JSONObject option = (JSONObject) o;
                 count[1]++;
@@ -277,6 +339,9 @@ public class SwapPartTest extends TestCase {
                 }
                 Set<String> expected = without(before, gone);
                 Set<String> after = nets(sidecar.doc(p("docId", doc)).getCircuit());
+                Set<String> covered = coveredPins(sidecar.doc(p("docId", doc)).getCircuit());
+                covered.removeAll(coveredBefore);
+                assertEquals(file + " " + i + " " + kind + " to " + option.getString("name"), "[]", covered.toString());
                 if (ve.getPins().size() == 1)
                     assertEquals(file + " " + kind, rename(expected, i), rename(after, i));
                 else

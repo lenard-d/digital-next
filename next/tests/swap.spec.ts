@@ -102,3 +102,19 @@ test('the context menu swaps several equal gates, and different parts get an exp
   await expect(win.locator('.popover.swap')).toHaveCount(0)
   await quit(app)
 })
+
+test('the list says that tests and other circuits lose an input', async () => {
+  const { app, win } = await open(DEMO)
+  const inputs = (await names(win)).flatMap((n, i) => (n === 'In' ? [i] : []))
+  await command(app, 'selectAll')
+  await win.evaluate((elements) => {
+    const s = (window as unknown as { __dnState: () => { activeId: number; setDoc: (id: number, f: () => object) => void } }).__dnState()
+    s.setDoc(s.activeId, () => ({ selection: { elements, wires: [] } }))
+  }, inputs.slice(0, 1))
+  await win.keyboard.press('x')
+  const options = win.locator('.popover.swap [role="option"]')
+  // A clock is still an input. A constant, ground, supply, button and DIP switch are not.
+  await expect(options).toHaveCount(6)
+  await expect(options.filter({ hasText: /: A$/ })).toHaveCount(5)
+  await quit(app)
+})
