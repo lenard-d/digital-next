@@ -35,7 +35,7 @@ public final class FsmSessions {
     private static final int MAX_UNDO = 200;
 
     private final HashMap<Integer, Session> sessions = new HashMap<>();
-    private int nextId = 1;
+    private final Sidecar sidecar;
 
     private static final class Session {
         private FSM fsm;
@@ -63,6 +63,10 @@ public final class FsmSessions {
         }
     }
 
+    private FsmSessions(Sidecar sidecar) {
+        this.sidecar = sidecar;
+    }
+
     /**
      * Registers the request handlers
      *
@@ -71,7 +75,7 @@ public final class FsmSessions {
      * @param tables   the truth table sessions, used for "create truth table"
      */
     static void register(Sidecar sidecar, Map<String, Sidecar.Handler> handlers, Tables tables) {
-        FsmSessions f = new FsmSessions();
+        FsmSessions f = new FsmSessions(sidecar);
         handlers.put("fsm.new", p -> {
             Session s = new Session();
             s.fsm = new FSM();
@@ -146,7 +150,7 @@ public final class FsmSessions {
     }
 
     private JSONObject add(Session s) throws IOException {
-        int id = nextId++;
+        int id = sidecar.newId();
         sessions.put(id, s);
         return describe(id);
     }

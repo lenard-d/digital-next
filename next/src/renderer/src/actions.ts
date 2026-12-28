@@ -84,13 +84,24 @@ export function applySnapshot(s: Snapshot, selection?: Selection): void {
   }))
 }
 
-/** The same parts and wires in a new snapshot. */
+/** The same parts and wires in a new snapshot. Returns the same object if the numbers stay. */
 function followSelection(sel: Selection, s: Snapshot): Selection {
-  const wires = new Set(sel.wires.flatMap((i) => s.wireMap?.[i] ?? [i]))
-  return {
-    elements: sel.elements.filter((i) => i < s.elements.length),
-    wires: [...wires].filter((i) => i < s.wires.length),
-  }
+  const elements = sel.elements.filter((i) => i < s.elements.length)
+  const wires = [...new Set(sel.wires.flatMap((i) => s.wireMap?.[i] ?? [i]))].filter((i) => i < s.wires.length)
+  return String(elements) === String(sel.elements) && String(wires) === String(sel.wires) ? sel : { elements, wires }
+}
+
+/** Selections of new parts. The next new parts replace them, but not a selection that the user made. */
+const newPartSelections = new WeakSet<Selection>()
+
+/** Selects the parts that an insert added, unless the user selected something else since `sent`. */
+function selectNewParts(docId: number, s: Snapshot, sent: Selection): Selection | undefined {
+  const d = useStore.getState().docs.find((x) => x.id === docId)
+  if (!d || (d.selection !== sent && !newPartSelections.has(d.selection))) return undefined
+  // New parts are at the end.
+  const selection = { elements: s.elements.map((_, i) => i).slice(d.snapshot.elements.length), wires: [] }
+  newPartSelections.add(selection)
+  return selection
 }
 
 /**
@@ -99,7 +110,7 @@ function followSelection(sel: Selection, s: Snapshot): Selection {
  * Parts in `params` are indices. The version tells the core which circuit they belong to, and it
  * refuses them if an earlier edit has removed or reordered parts. The result is then null.
  */
-export async function edit(method: string, params: Record<string, unknown>, selection?: Selection, d = activeDoc()): Promise<Snapshot | null> {
+export async function edit(method: string, params: Record<string, unknown>, selection?: Selection | 'newParts', d = activeDoc()): Promise<Snapshot | null> {
   if (!d) return null
   if (d.sim) {
     toast(t('editLocked'))
@@ -111,7 +122,7 @@ export async function edit(method: string, params: Record<string, unknown>, sele
       toast(t('editOutdated'), 'error')
       return null
     }
-    if (s) applySnapshot(s, selection)
+    if (s) applySnapshot(s, selection === 'newParts' ? selectNewParts(d.id, s, d.selection) : selection)
     return s
   })
 }
@@ -255,6 +266,20 @@ export function selectAll(): void {
   }))
 }
 
+/**
+ * Pin numbering mode: gives an input or output the next number. The mode counts at once, so a second
+ * quick click gets another number. A refused click gives its number back only if it was the last click of
+ * this mode. Otherwise the number stays unused, because a later click already has the next one.
+ */
+export async function numberPin(element: number): Promise<void> {
+  const wizard = useStore.getState().pinWizard
+  if (!wizard) return
+  const counted = { next: wizard.next + 1 }
+  useStore.setState({ pinWizard: counted })
+  if (await accepted(edit('edit.setPinNumber', { element, pin: String(wizard.next) }))) return
+  useStore.setState((s) => (s.pinWizard === counted ? { pinWizard: { next: wizard.next } } : {}))
+}
+
 // ---------- simulation ----------
 
 export async function startSim(micro = false): Promise<void> {
@@ -265,7 +290,8 @@ export async function startSim(micro = false): Promise<void> {
     showSimError(d.id, r)
     return
   }
-  useStore.getState().setDoc(d.id, () => ({ selection: EMPTY_SEL, error: null }))
+  // Without the old simulation, the frame starts a new run.
+  useStore.getState().setDoc(d.id, () => ({ selection: EMPTY_SEL, error: null, sim: null }))
   applyFrame(r)
   // Circuits with a terminal or keyboard show their panel right away.
   if (r.io && r.io.length > 0) useStore.setState({ panelOpen: true, panelTab: 'io' })
@@ -294,10 +320,16 @@ export async function toggleSim(micro = false): Promise<void> {
   else await startSim(micro)
 }
 
-export async function simCall(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-  const d = activeDoc()
-  if (!d?.sim) return null
+/**
+ * Sends a request to a simulation run, by default to that of the active tab. Resolves to null if the run
+ * has ended, also if it ended before the answer.
+ */
+export async function simCall(method: string, params: Record<string, unknown> = {}, run = activeDoc()?.sim?.run): Promise<unknown> {
+  const find = (): DocState | undefined => useStore.getState().docs.find((d) => d.sim && d.sim.run === run)
+  const d = find()
+  if (!d) return null
   const r = await core<unknown>(method, { docId: d.id, ...params })
+  if (!find()) return null
   if (r && typeof r === 'object' && 'docId' in (r as object)) applyFrame(r as SimFrame)
   return r
 }

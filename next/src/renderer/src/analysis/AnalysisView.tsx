@@ -81,22 +81,43 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
       }),
     )
 
+  const [session] = useState(() => useStore.getState().analysisSession)
   const openNewDoc = async (s: Snapshot): Promise<void> => {
     useStore.getState().addDoc(s)
     const lib = await core('lib.tree', { docId: s.docId })
     useStore.getState().setDoc(s.docId, () => ({ library: lib as DocState['library'] }))
-    hideTableSheet()
+    // Not a sheet that the user opened in the meantime.
+    if (useStore.getState().analysisSession === session) hideTableSheet()
   }
 
-  const create = (circuitMode: string): void => run(core<Snapshot>('table.createCircuit', { tableId, mode: circuitMode }).then(openNewDoc))
+  // The sheet closes when the new circuit is there. It takes no input until then, because that would be lost.
+  const [creating, setCreating] = useState(false)
+  const dialog = useRef<HTMLDivElement>(null)
+  const focusBefore = useRef<Element | null>(null)
+  const whileLocked = async (work: () => Promise<void>): Promise<void> => {
+    focusBefore.current = document.activeElement
+    setCreating(true)
+    try {
+      await work()
+    } finally {
+      setCreating(false)
+    }
+  }
+  useLayoutEffect(() => {
+    if (creating) dialog.current?.focus()
+    else if (document.activeElement === dialog.current && focusBefore.current instanceof HTMLElement) focusBefore.current.focus()
+  }, [creating])
+
+  const create = (circuitMode: string): void =>
+    run(whileLocked(() => core<Snapshot>('table.createCircuit', { tableId, mode: circuitMode }).then(openNewDoc)))
 
   const fromExpression = (): void => {
     if (!expr.trim()) return
     run(
-      (async () => {
+      whileLocked(async () => {
         // The new circuit does not come from the table, so the table would be lost.
         if (await confirmCloseTable()) await core<Snapshot>('expr.createCircuit', { text: expr }).then(openNewDoc)
-      })().catch((e: Error) => setError(e.message)),
+      }).catch((e: Error) => setError(e.message)),
     )
   }
 
@@ -126,7 +147,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
   const title = mode === 'circuit' ? t('analysisTitle') : t('tableTitle')
   return (
     <div className="sheet-backdrop" onPointerDown={close} onKeyDown={(e) => e.key === 'Escape' && close()}>
-      <div className="sheet analysis" role="dialog" tabIndex={-1} aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+      <div ref={dialog} className="sheet analysis" role="dialog" tabIndex={-1} aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
         <header>
           <h2>{title}</h2>
           <div className="segmented" role="tablist">
@@ -178,7 +199,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
           </button>
         </header>
         {error && <p className="analysis-error" role="alert">{error}</p>}
-        <div className="analysis-body">
+        <div className="analysis-body" inert={creating}>
           <section className="expressions">
             <h3>{t('expressions')}</h3>
             {data?.exprError && <p className="analysis-error inline">{data.exprError}</p>}
