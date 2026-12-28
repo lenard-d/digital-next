@@ -82,15 +82,17 @@ export function applySnapshot(s: Snapshot, selection?: Selection): void {
   useStore.getState().setDoc(s.docId, (d) => ({
     snapshot: s,
     // Removed or reordered parts: the selected indices can mean other parts.
-    selection: selection ?? (s.numbering > d.snapshot.version ? EMPTY_SEL : clampSelection(d.selection, s)),
+    selection: selection ?? (s.numbering > d.snapshot.version ? EMPTY_SEL : followSelection(d.selection, s)),
     error: null,
   }))
 }
 
-function clampSelection(sel: Selection, s: Snapshot): Selection {
+/** The same parts and wires in a new snapshot. */
+function followSelection(sel: Selection, s: Snapshot): Selection {
+  const wires = new Set(sel.wires.flatMap((i) => s.wireMap?.[i] ?? [i]))
   return {
     elements: sel.elements.filter((i) => i < s.elements.length),
-    wires: sel.wires.filter((i) => i < s.wires.length),
+    wires: [...wires].filter((i) => i < s.wires.length),
   }
 }
 
