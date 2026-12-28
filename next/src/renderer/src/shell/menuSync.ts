@@ -24,6 +24,7 @@ export function useMenuSync(): void {
         cut: editable && sel, copy: has && sel, paste: editable, duplicate: editable && sel, delete: editable && sel,
         selectAll: editable, rotate: editable && (sel || !!useInsert.getState().floating), find: has,
         circuitSettings: editable,
+        swapPart: editable && d.selection.elements.length > 0,
         zoomIn: has, zoomOut: has, fit: has || !!m, actualSize: has,
         simStart: has && !sim, simMicro: has && !sim, simStop: sim,
         simStep: sim && !!d?.sim?.canStep, simRunToBreak: sim && !!d?.sim?.canRunToBreak, simClock: sim && d?.sim?.clocks === 1,

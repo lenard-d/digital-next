@@ -6,6 +6,7 @@ import {
 } from './actions'
 import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
+import { openSwap } from './canvas/swap'
 import { t } from '../../shared/i18n'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
 import { core, dn } from './api'
@@ -107,6 +108,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           if (r.text) await beginPaste(r.text)
         })(),
       )
+    case 'swapPart': return run(openSwap())
     case 'delete': return run(deleteSelection())
     case 'selectAll': return selectAll()
     case 'rotate':
@@ -329,6 +331,7 @@ export function installShortcuts(): () => void {
     }
     if (e.key === 'Backspace' || e.key === 'Delete') runCommand('delete')
     else if (key === 'r' && !e.repeat) runCommand('rotate')
+    else if (key === 'x' && !e.repeat) runCommand('swapPart')
     else if (key === 'l') {
       const last = useStore.getState().recentElements[0]
       if (last) run(beginInsert(last))
