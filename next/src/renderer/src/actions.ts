@@ -1,5 +1,6 @@
 import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
@@ -93,9 +94,11 @@ export async function edit(method: string, params: Record<string, unknown>, sele
     toast(t('editLocked'))
     return null
   }
-  const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
-  if (s) applySnapshot(s, selection)
-  return s
+  return trackEdit(d.id, async () => {
+    const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
+    if (s) applySnapshot(s, selection)
+    return s
+  })
 }
 
 export async function save(d: DocState | undefined = activeDoc(), as = false): Promise<boolean> {
@@ -128,11 +131,12 @@ export async function writeDoc(d: DocState): Promise<'saved' | 'conflict'> {
 
 /**
  * Asks to save unsaved changes. Returns false if the user cancels.
- * With auto save on, a file is saved without the question; if that fails, the question comes.
+ * With auto save on, a file is saved without the question; if that fails or takes too long, the question comes.
  */
 export async function confirmClose(d: DocState): Promise<boolean> {
-  if (!d.snapshot.modified) return true
-  if (!d.sim && autoSaves(d.snapshot.file) && (await writeDoc(d).catch(() => null)) === 'saved') return true
+  const pending = hasPendingEdit(d.id)
+  if (!d.snapshot.modified && !pending) return true
+  if (!d.sim && !pending && autoSaves(d.snapshot.file) && (await answerInTime(writeDoc(d).catch(() => null))) === 'saved') return true
   useStore.setState({ activeId: d.id })
   const answer = (await dn.unsavedDialog(docTitle(d))) as 'save' | 'cancel' | 'discard'
   if (answer === 'cancel') return false
@@ -142,16 +146,23 @@ export async function confirmClose(d: DocState): Promise<boolean> {
 
 export async function closeDoc(d: DocState | undefined = activeDoc()): Promise<void> {
   if (!d) return
-  if (!(await confirmClose(d))) return
-  await core('doc.close', { docId: d.id })
-  useStore.getState().removeDoc(d.id)
+  await closeTabs([d.id], async () => {
+    const latest = useStore.getState().docs.find((x) => x.id === d.id)
+    if (latest && !(await confirmClose(latest))) return false
+    // The tab goes first, so it also closes when the core does not answer.
+    useStore.getState().removeDoc(d.id)
+    await core('doc.close', { docId: d.id })
+    return true
+  })
 }
 
 export async function closeAll(): Promise<boolean> {
-  const { docs, machines } = useStore.getState()
-  for (const d of docs) if (!(await confirmClose(d))) return false
-  for (const m of machines) if (!(await confirmCloseMachine(m))) return false
-  return true
+  return closeTabs(useStore.getState().tabOrder, async () => {
+    const { docs, machines } = useStore.getState()
+    for (const d of docs) if (!(await confirmClose(d))) return false
+    for (const m of machines) if (!(await confirmCloseMachine(m))) return false
+    return true
+  })
 }
 
 /**
