@@ -3,6 +3,7 @@ import { run } from '../actions'
 import type { DocState } from '../store'
 import { ElementIcon } from '../palette/Palette'
 import { t } from '../../../shared/i18n'
+import { onlySaved } from '../sameCircuit'
 import type { View } from './geometry'
 import { applySwap, closeSwap, useSwap, type Swap, type SwapOption } from './swap'
 import './swap.css'
@@ -16,7 +17,7 @@ const DISTANCE = 36
 /** The list of parts that can take the place of the selected ones. It stands beside them. */
 export function SwapPopover({ doc, view, size }: { doc: DocState; view: View; size: { w: number; h: number } }): React.JSX.Element | null {
   const swap = useSwap((s) => s.swap)
-  const valid = swap !== null && swap.docId === doc.id && swap.version === doc.snapshot.version && !doc.sim
+  const valid = swap !== null && swap.docId === doc.id && onlySaved(swap.snapshot, doc.snapshot) && !doc.sim
   useEffect(() => {
     if (swap && !valid) closeSwap()
   }, [swap, valid])

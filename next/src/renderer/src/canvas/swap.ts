@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { edit } from '../actions'
 import { core } from '../api'
 import { activeDoc, toast, useStore } from '../store'
-import type { LibNode } from '../protocol'
+import type { LibNode, Snapshot } from '../protocol'
+import { onlySaved } from '../sameCircuit'
 import { t } from '../../../shared/i18n'
 
 /** A part that can take the place of the selected parts. Pins and settings are names. */
@@ -23,7 +24,7 @@ export type SwapOption = {
   lostOutputs: string[]
 }
 
-export type Swap = { docId: number; version: number; elements: number[]; label: string; options: SwapOption[] }
+export type Swap = { docId: number; snapshot: Snapshot; elements: number[]; label: string; options: SwapOption[] }
 
 export const useSwap = create<{ swap: Swap | null }>(() => ({ swap: null }))
 
@@ -40,13 +41,13 @@ export async function openSwap(): Promise<void> {
   const { elements } = d.selection
   if (elements.length === 0 || d.snapshot.locked) return toast(t('swapSelect'))
   if (!sameType(elements.map((i) => d.snapshot.elements[i]))) return toast(t('swapMixed'))
-  const { version } = d.snapshot
+  const { snapshot } = d
   const r = await core<Pick<Swap, 'label' | 'options'>>('swap.options', { docId: d.id, elements })
   const now = activeDoc()
   // The user went on while the core was busy.
-  if (now?.id !== d.id || now.snapshot.version !== version || now.selection !== d.selection || now.sim) return
+  if (now?.id !== d.id || !onlySaved(snapshot, now.snapshot) || !sameItems(now.selection.elements, elements) || now.sim) return
   if (r.options.length === 0) return toast(t('swapNone', r.label))
-  useSwap.setState({ swap: { docId: d.id, version, elements, ...r } })
+  useSwap.setState({ swap: { docId: d.id, snapshot, elements, ...r } })
 }
 
 export async function applySwap(s: Swap, o: SwapOption): Promise<void> {
@@ -63,5 +64,7 @@ export async function canSwap(parts: { name: string }[]): Promise<boolean> {
   swappable ??= core<{ names: string[] }>('swap.names')
   return (await swappable).names.includes(parts[0].name)
 }
+
+const sameItems = (a: number[], b: number[]): boolean => String(a) === String(b)
 
 const sameType = (parts: { name: string }[]): boolean => parts.every((p) => p.name === parts[0].name)

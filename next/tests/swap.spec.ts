@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { resolve } from 'node:path'
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { clickElement, command, elementIndex, launch, quit } from './app'
 import type { ElectronApplication, Page } from '@playwright/test'
 
@@ -117,4 +119,24 @@ test('the list says that tests and other circuits lose an input', async () => {
   await expect(options).toHaveCount(6)
   await expect(options.filter({ hasText: /: A$/ })).toHaveCount(5)
   await quit(app)
+})
+
+test('auto save does not close the list', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dn-swap-'))
+  copyFileSync(DEMO, join(dir, 'Mehrheit.dig'))
+  const { app, win } = await open(join(dir, 'Mehrheit.dig'))
+  const and = await elementIndex(win, 'And')
+  await clickElement(win, and)
+  await win.keyboard.press('r')
+  const tab = win.locator('.tab.active')
+  await expect(tab).toHaveClass(/modified/)
+  await win.keyboard.press('x')
+  const list = win.locator('.popover.swap [role="listbox"]')
+  await expect(list).toBeFocused()
+  await expect(tab).not.toHaveClass(/modified/)
+  await expect(list).toBeFocused()
+  await win.keyboard.press('Enter')
+  await expect.poll(async () => (await names(win))[and]).toBe('NAnd')
+  await quit(app)
+  rmSync(dir, { recursive: true })
 })
