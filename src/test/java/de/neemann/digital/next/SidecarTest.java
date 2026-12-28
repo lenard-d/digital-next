@@ -1405,6 +1405,32 @@ public class SidecarTest extends TestCase {
         assertEquals("A", attr(doc, "Label"));
     }
 
+    /** Loading joins the wires again. A wire number from before the crash could mean another wire. */
+    public void testRestoreRefusesOldWireNumbers() throws Exception {
+        String file = new File("src/main/dig/combinatorial/FullSubNaive.dig").getPath();
+        int doc = call("doc.open", p("path", file)).getInt("docId");
+        JSONArray parts = call("doc.snapshot", p("docId", doc)).getJSONArray("elements");
+        JSONArray all = new JSONArray();
+        for (int i = 0; i < parts.length(); i++)
+            all.put(i);
+        JSONObject moved = call("doc.move", p("docId", doc, "elements", all, "dx", 20, "dy", 0));
+        crash();
+        JSONObject restored = call("doc.restore", lost(moved, "docId"));
+        int count = restored.getJSONArray("wires").length();
+        int other = 0;
+        for (int i = 0; i < count; i++) {
+            if (!wires(moved, i).equals(wires(restored, i)))
+                other++;
+            assertTrue(call("doc.delete", p("docId", doc, "version", moved.getInt("version"),
+                    "wires", new JSONArray().put(i))).optBoolean("outdated"));
+        }
+        assertTrue("the test needs wires with other numbers", other > 0);
+        // The numbers of the parts and the new numbers of the wires are valid.
+        call("doc.setAttrs", p("docId", doc, "version", moved.getInt("version"), "element", 0, "values", p("Label", "Next")));
+        JSONObject cut = call("doc.delete", p("docId", doc, "version", restored.getInt("version"), "wires", new JSONArray().put(0)));
+        assertFalse(cut.optBoolean("outdated"));
+    }
+
     /** Another program changed the file around the crash. Neither version may be lost without a question. */
     public void testRestoreKeepsExternalChanges() throws Exception {
         File file = new File(Files.createTempDirectory("dn-crash").toFile(), "a.dig");

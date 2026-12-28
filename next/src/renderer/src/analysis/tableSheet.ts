@@ -56,7 +56,10 @@ export async function editTable(method: string, params: Record<string, unknown>)
   return session.table
 }
 
-/** The core has stopped. Returns true if the table has to be restored now. A table without edits is loaded again anyway. */
+/**
+ * The core has stopped. Returns true if the table has to be restored now. Without edits nothing can be lost:
+ * the table of a circuit is loaded again with its circuit, any other table must be opened again.
+ */
 export function loseTable(): boolean {
   if (!current || !tableHasEdits() || current.lost) return false
   current.lost = true

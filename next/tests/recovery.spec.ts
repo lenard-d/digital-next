@@ -64,6 +64,43 @@ test('after a crash of the core all circuits keep their unsaved work', async () 
   }
 })
 
+test('after a crash of the core Delete removes no other wire than the selected one', async () => {
+  const { app, win } = await launch(AUTO_SAVE_LATE)
+  type Wire = { x1: number; y1: number; x2: number; y2: number }
+  type Doc = { selection: { elements: number[]; wires: number[] }; view: { x: number; y: number; scale: number }; snapshot: { version: number; elements: unknown[]; wires: Wire[] } }
+  const doc = (): Promise<Doc> => win.evaluate(() => (window as unknown as { __dnState: () => { docs: Doc[] } }).__dnState().docs.at(-1)!)
+  try {
+    const file = join(folder(), 'FullSubNaive.dig')
+    copyFileSync(resolve(__dirname, '../resources/examples/combinatorial/FullSubNaive.dig'), file)
+    await command(app, 'openPath', file)
+    await expect.poll(async () => (await doc()).snapshot.wires.length).toBeGreaterThan(0)
+    const { version } = (await doc()).snapshot
+    await command(app, 'selectAll')
+    await win.keyboard.press('ArrowRight')
+    await expect.poll(async () => (await doc()).snapshot.version).toBeGreaterThan(version)
+    await win.keyboard.press('Escape')
+
+    // Wire 5 gets another number when the core loads the circuit again.
+    const { view, snapshot } = await doc()
+    const w = snapshot.wires[5]
+    const box = (await win.locator('.canvas').boundingBox())!
+    await win.mouse.click(box.x + ((w.x1 + w.x2) / 2) * view.scale + view.x, box.y + ((w.y1 + w.y2) / 2) * view.scale + view.y)
+    await expect.poll(async () => (await doc()).selection).toEqual({ elements: [], wires: [5] })
+
+    await crashCore(app, win)
+    await expect.poll(async () => (await doc()).snapshot.version).toBeGreaterThan(snapshot.version)
+    const restored = (await doc()).snapshot
+    const place = (x: Wire): number[] => [x.x1, x.y1, x.x2, x.y2]
+    expect(place(restored.wires[5])).not.toEqual(place(w))
+    await win.keyboard.press('Delete')
+    await win.waitForTimeout(500)
+    expect((await doc()).snapshot.wires.map(place)).toEqual(restored.wires.map(place))
+    expect((await doc()).snapshot.elements).toHaveLength(snapshot.elements.length)
+  } finally {
+    await quit(app)
+  }
+})
+
 test('after a crash of the core a state machine and a truth table keep their unsaved work', async () => {
   const { app, win } = await launch(AUTO_SAVE_LATE)
   try {

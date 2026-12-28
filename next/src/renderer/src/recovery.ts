@@ -19,6 +19,8 @@ export async function restoreDoc(d: DocState): Promise<void> {
   const { file, fileHash, unsaved, version } = d.snapshot
   const s = await core<Snapshot>('doc.restore', { docId: d.id, file, fileHash, unsaved, version, label: t('unsavedChanges') })
   useStore.getState().setDoc(d.id, () => ({ lost: asked !== stops }))
+  // Wires can have other numbers now. The core refuses the old ones too.
+  useStore.getState().setDoc(d.id, (x) => ({ selection: { ...x.selection, wires: [] } }))
   applySnapshot(s)
 }
 

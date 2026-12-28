@@ -337,6 +337,8 @@ public final class DocumentSession {
         d.version = version;
         d.partsRenumbered();
         d.version++;
+        // Loading joins wires again, so they can have other numbers than in the interface.
+        d.wireNumbers.clear(d.version);
         if (unsaved == null && !sameFile)
             d.partsRenumbered();
         return d;
