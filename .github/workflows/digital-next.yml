@@ -90,6 +90,13 @@ jobs:
       - name: UI tests (Linux, virtual display)
         if: runner.os == 'Linux'
         run: pnpm build && xvfb-run pnpm exec playwright test
+      - name: Wire trace screenshots
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wire-trace
+          path: next/test-results/trace-*.png
+          retention-days: 7
       - name: Package
         run: pnpm ${{ matrix.dist }}
       - uses: actions/upload-artifact@v7

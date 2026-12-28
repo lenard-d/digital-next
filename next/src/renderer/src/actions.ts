@@ -1,8 +1,10 @@
 import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
+import { openTableSheet, type Table } from './analysis/tableSheet'
 
 function fileName(path: string | null): string {
   if (!path) return t('untitled')
@@ -47,11 +49,7 @@ export async function newDoc(): Promise<void> {
 export async function openPath(path: string): Promise<void> {
   const lower = path.toLowerCase()
   if (lower.endsWith('.fsm')) return openMachine(path)
-  if (lower.endsWith('.tru')) {
-    const table = await core<NonNullable<ReturnType<typeof useStore.getState>['analysisTable']>>('table.open', { path })
-    useStore.setState({ analysisOpen: 'table', analysisTable: table })
-    return
-  }
+  if (lower.endsWith('.tru')) return openTableSheet('table', () => core<Table>('table.open', { path }))
   const existing = useStore.getState().docs.find((d) => d.snapshot.file === path)
   if (existing) {
     useStore.setState({ activeId: existing.id })
@@ -87,16 +85,17 @@ function clampSelection(sel: Selection, s: Snapshot): Selection {
 }
 
 /** Sends an edit to the core and shows the result. */
-export async function edit(method: string, params: Record<string, unknown>, selection?: Selection): Promise<Snapshot | null> {
-  const d = activeDoc()
+export async function edit(method: string, params: Record<string, unknown>, selection?: Selection, d = activeDoc()): Promise<Snapshot | null> {
   if (!d) return null
   if (d.sim) {
     toast(t('editLocked'))
     return null
   }
-  const s = await core<Snapshot>(method, { docId: d.id, ...params })
-  applySnapshot(s, selection)
-  return s
+  return trackEdit(d.id, async () => {
+    const s = await core<Snapshot | null>(method, { docId: d.id, ...params })
+    if (s) applySnapshot(s, selection)
+    return s
+  })
 }
 
 export async function save(d: DocState | undefined = activeDoc(), as = false): Promise<boolean> {
@@ -129,11 +128,12 @@ export async function writeDoc(d: DocState): Promise<'saved' | 'conflict'> {
 
 /**
  * Asks to save unsaved changes. Returns false if the user cancels.
- * With auto save on, a file is saved without the question; if that fails, the question comes.
+ * With auto save on, a file is saved without the question; if that fails or takes too long, the question comes.
  */
 export async function confirmClose(d: DocState): Promise<boolean> {
-  if (!d.snapshot.modified) return true
-  if (!d.sim && autoSaves(d.snapshot.file) && (await writeDoc(d).catch(() => null)) === 'saved') return true
+  const pending = hasPendingEdit(d.id)
+  if (!d.snapshot.modified && !pending) return true
+  if (!d.sim && !pending && autoSaves(d.snapshot.file) && (await answerInTime(writeDoc(d).catch(() => null))) === 'saved') return true
   useStore.setState({ activeId: d.id })
   const answer = (await dn.unsavedDialog(docTitle(d))) as 'save' | 'cancel' | 'discard'
   if (answer === 'cancel') return false
@@ -143,16 +143,23 @@ export async function confirmClose(d: DocState): Promise<boolean> {
 
 export async function closeDoc(d: DocState | undefined = activeDoc()): Promise<void> {
   if (!d) return
-  if (!(await confirmClose(d))) return
-  await core('doc.close', { docId: d.id })
-  useStore.getState().removeDoc(d.id)
+  await closeTabs([d.id], async () => {
+    const latest = useStore.getState().docs.find((x) => x.id === d.id)
+    if (latest && !(await confirmClose(latest))) return false
+    // The tab goes first, so it also closes when the core does not answer.
+    useStore.getState().removeDoc(d.id)
+    await core('doc.close', { docId: d.id })
+    return true
+  })
 }
 
 export async function closeAll(): Promise<boolean> {
-  const { docs, machines } = useStore.getState()
-  for (const d of docs) if (!(await confirmClose(d))) return false
-  for (const m of machines) if (!(await confirmCloseMachine(m))) return false
-  return true
+  return closeTabs(useStore.getState().tabOrder, async () => {
+    const { docs, machines } = useStore.getState()
+    for (const d of docs) if (!(await confirmClose(d))) return false
+    for (const m of machines) if (!(await confirmCloseMachine(m))) return false
+    return true
+  })
 }
 
 /**
@@ -194,9 +201,13 @@ export async function copySelection(cut = false): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
   const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...d.selection })
-  if (r.text) await dn.writeClipboard(r.text)
-  if (cut) await deleteSelection()
-  else toast(t('copied'))
+  if (!r.text) return
+  await dn.writeClipboard(r.text)
+  if (!cut) return toast(t('copied'))
+
+  const source = useStore.getState().docs.find((doc) => doc.id === d.id)
+  if (!source || source.sim || source.snapshot.version !== d.snapshot.version) return
+  await edit('doc.delete', { version: d.snapshot.version, ...d.selection }, EMPTY_SEL, source)
 }
 
 export function selectAll(): void {
