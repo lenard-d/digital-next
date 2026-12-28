@@ -154,8 +154,10 @@ public final class Features {
         });
         handlers.put("lib.reload", p -> {
             DocumentSession d = sidecar.doc(p);
-            d.getLibrary().updateEntries();
-            d.getCircuit().clearState();
+            d.reloadLibrary();
+            // A running simulation shows its own circuit. The new version comes when it stops.
+            if (!sidecar.getSimulations().containsKey(d.getId()))
+                sidecar.getProtocol().event("doc.changed", sidecar.snapshot(d));
             return LibraryCatalog.tree(d.getLibrary(), d.getShapeFactory());
         });
         handlers.put("settings.ui", p -> uiSettings());
@@ -233,7 +235,7 @@ public final class Features {
             }
             arr.put(c);
         }
-        return new JSONObject().put("cases", arr);
+        return new JSONObject().put("cases", arr).put("revision", d.getRevision());
     }
 
     private static void encodeResult(JSONObject c, TestResult tr) {
@@ -241,10 +243,9 @@ public final class Features {
         for (int i = 0; i < tr.getValueTable().getColumns(); i++)
             names.put(tr.getValueTable().getColumnName(i));
         JSONArray rows = new JSONArray();
-        int total = 0;
-        int failed = 0;
+        int shownRows = 0;
         for (TestRow row : tr.getValueTable()) {
-            total++;
+            shownRows++;
             boolean ok = true;
             JSONArray cells = new JSONArray();
             for (Value v : row.getValues()) {
@@ -261,7 +262,6 @@ public final class Features {
                 }
                 cells.put(cell);
             }
-            if (!ok) failed++;
             if (rows.length() < MAX_TEST_ROWS) {
                 JSONObject r = new JSONObject().put("cells", cells).put("ok", ok);
                 if (row.getDescription() != null)
@@ -272,9 +272,10 @@ public final class Features {
         c.put("passed", tr.allPassed());
         c.put("names", names);
         c.put("rows", rows);
-        c.put("total", total);
-        c.put("failed", failed);
-        c.put("truncated", tr.toManyResults() || total > MAX_TEST_ROWS);
+        // The value table also has rows for clock edges, and it is limited. The result counts every tested row.
+        c.put("total", tr.getRowsTested());
+        c.put("failed", tr.getFailedCount());
+        c.put("truncated", tr.toManyResults() || shownRows > MAX_TEST_ROWS);
     }
 
     static TruthTable truthTableOf(DocumentSession d) throws Exception {

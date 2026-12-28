@@ -5,6 +5,7 @@ import type { StringKey } from './i18n'
  * The main process builds the native menu from this list; the renderer runs the commands.
  */
 export type CommandId =
+  | 'compareOpened' | 'compareFile'
   | 'new' | 'open' | 'save' | 'saveAs' | 'autoSave' | 'revertToOpened' | 'closeTab'
   | 'exportSvg' | 'exportPng' | 'exportPngLarge' | 'exportVhdl' | 'exportVerilog'
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'rotate'
@@ -46,6 +47,8 @@ export const MENUS: MenuSpec[] = [
       { id: 'saveAs', label: 'saveAs', accelerator: 'Shift+CmdOrCtrl+S' },
       { id: 'autoSave', label: 'autoSave' },
       { id: 'revertToOpened', label: 'revertToOpened' },
+      { id: 'compareOpened', label: 'compareOpened' },
+      { id: 'compareFile', label: 'compareFile' },
       { id: 'openClassic', label: 'openClassic' },
       'separator',
       {

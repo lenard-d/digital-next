@@ -1,7 +1,9 @@
 import { core, dn } from '../api'
 import { autoSaves, toast, useStore, type MachineTab } from '../store'
-import type { Fsm, TruthTableResult } from '../protocol'
+import type { Fsm } from '../protocol'
+import { openTableSheet, type Table } from '../analysis/tableSheet'
 import { t } from '../../../shared/i18n'
+import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from '../tabEdits'
 
 /**
  * State machines (.fsm) in their own tabs: open, edit, save and close.
@@ -25,10 +27,12 @@ export async function openMachine(path: string | null): Promise<void> {
   if (path) await dn.addRecent(path)
 }
 
-/** Runs a sidecar call on the machine and shows the result. */
+/** Runs a sidecar call that changes the machine and shows the result. */
 export async function machineCall(m: MachineTab, method: string, params: Record<string, unknown> = {}): Promise<void> {
-  const fsm = await core<Fsm>(method, { fsmId: m.fsm.fsmId, ...params })
-  useStore.getState().setMachine(m.id, () => ({ fsm }))
+  await trackEdit(m.id, async () => {
+    const fsm = await core<Fsm>(method, { fsmId: m.fsm.fsmId, ...params })
+    useStore.getState().setMachine(m.id, () => ({ fsm }))
+  })
 }
 
 export const machineEdit = (m: MachineTab, op: string, params: Record<string, unknown>): Promise<void> =>
@@ -41,7 +45,8 @@ export async function saveMachine(m: MachineTab, as = false): Promise<boolean> {
     if (!path) return false
     if (!path.toLowerCase().endsWith('.fsm')) path += '.fsm'
   }
-  await machineCall(m, 'fsm.save', { path })
+  const fsm = await core<Fsm>('fsm.save', { fsmId: m.fsm.fsmId, path })
+  useStore.getState().setMachine(m.id, () => ({ fsm }))
   await dn.addRecent(path)
   toast(t('savedTo', path.split(/[\\/]/).pop()!))
   return true
@@ -61,11 +66,12 @@ export async function writeMachine(m: MachineTab): Promise<'saved' | 'conflict'>
 
 /**
  * Asks to save unsaved changes. Returns false if the user cancels.
- * With auto save on, a file is saved without the question; if that fails, the question comes.
+ * With auto save on, a file is saved without the question; if that fails or takes too long, the question comes.
  */
 export async function confirmCloseMachine(m: MachineTab): Promise<boolean> {
-  if (!m.fsm.modified) return true
-  if (autoSaves(m.fsm.file) && (await writeMachine(m).catch(() => null)) === 'saved') return true
+  const pending = hasPendingEdit(m.id)
+  if (!m.fsm.modified && !pending) return true
+  if (!pending && autoSaves(m.fsm.file) && (await answerInTime(writeMachine(m).catch(() => null))) === 'saved') return true
   useStore.setState({ activeId: m.id })
   const answer = (await dn.unsavedDialog(machineTitle(m))) as 'save' | 'cancel' | 'discard'
   if (answer === 'cancel') return false
@@ -74,15 +80,19 @@ export async function confirmCloseMachine(m: MachineTab): Promise<boolean> {
 }
 
 export async function closeMachine(m: MachineTab): Promise<void> {
-  if (!(await confirmCloseMachine(m))) return
-  await core('fsm.close', { fsmId: m.fsm.fsmId })
-  useStore.getState().removeMachine(m.id)
+  await closeTabs([m.id], async () => {
+    const latest = useStore.getState().machines.find((x) => x.id === m.id)
+    if (latest && !(await confirmCloseMachine(latest))) return false
+    // The tab goes first, so it also closes when the core does not answer.
+    useStore.getState().removeMachine(m.id)
+    await core('fsm.close', { fsmId: m.fsm.fsmId })
+    return true
+  })
 }
 
 /** Shows the transition table; from there the circuit can be created. */
 export async function machineToTable(m: MachineTab): Promise<void> {
-  const table = await core<TruthTableResult & { tableId: number }>('fsm.table', { fsmId: m.fsm.fsmId })
-  useStore.setState({ analysisOpen: 'table', analysisTable: table })
+  await openTableSheet('table', () => core<Table>('fsm.table', { fsmId: m.fsm.fsmId }))
 }
 
 /** Asks the visible editor to add a state in a free spot; only it knows the visible area. */

@@ -48,6 +48,8 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
     run(edit('doc.setAttrs', { element: target, values: { [key]: value } }, doc.selection))
   }
 
+  // Each part has its own fields, so text that was refused does not stay for the next part.
+  const part = `${doc.id}-${target}`
   const element = single !== null ? doc.snapshot.elements[single] : null
   const locked = !!doc.sim
 
@@ -63,7 +65,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
       <>
         <fieldset disabled={locked} className="attr-list">
           {main.map((a) => (
-            <Row key={a.key} a={a} onChange={apply} />
+            <Row key={`${part}-${a.key}`} a={a} onChange={apply} />
           ))}
         </fieldset>
         {adv.length > 0 && (
@@ -75,7 +77,7 @@ export function Inspector({ doc }: { doc: DocState }): React.JSX.Element {
             {showAdvanced && (
               <fieldset disabled={locked} className="attr-list">
                 {adv.map((a) => (
-                  <Row key={a.key} a={a} onChange={apply} />
+                  <Row key={`${part}-${a.key}`} a={a} onChange={apply} />
                 ))}
               </fieldset>
             )}

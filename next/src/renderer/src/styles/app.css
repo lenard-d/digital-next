@@ -809,6 +809,9 @@ input.readonly {
 .test-summary.fail strong {
   color: var(--danger);
 }
+.tests.stale .test-case {
+  opacity: 0.55;
+}
 .test-case {
   border-top: 1px solid var(--border);
 }
