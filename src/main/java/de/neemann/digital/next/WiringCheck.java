@@ -8,6 +8,7 @@ package de.neemann.digital.next;
 import de.neemann.digital.core.Model;
 import de.neemann.digital.core.NodeException;
 import de.neemann.digital.core.element.Keys;
+import de.neemann.digital.core.element.PinDescription;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.PinException;
@@ -66,7 +67,7 @@ final class WiringCheck {
             for (Pin pin : part.getPins())
                 ends.remove(pin.getPos());
 
-        NetList nets = new NetList(copy);
+        NetList nets = createNets(copy);
         ModelCreator creator = new ModelCreator(copy, doc.getLibrary(), false, nets, "", 0, null);
         Model model = new Model().setRootPath(copy.getOrigin()).setAllowGlobalValues(true);
         for (Net net : nets)
@@ -77,6 +78,20 @@ final class WiringCheck {
                 for (Pin pin : entry.getPins())
                     if (pin.getDirection() == Pin.Direction.output && nearEnd(pin.getPos()) && nets.getNetOfPin(pin) == null)
                         add(pin.getPos(), "nearOutput", pin.getName());
+        }
+    }
+
+    /** A tunnel without a wire stops the net list. Mark it, leave it out and check the rest. */
+    private NetList createNets(Circuit copy) throws PinException {
+        while (true) {
+            try {
+                return new NetList(copy);
+            } catch (PinException e) {
+                VisualElement part = e.getVisualElement();
+                if (part == null || !copy.getElements().remove(part))
+                    throw e;
+                add(part.getPos(), "error", e.getMessage());
+            }
         }
     }
 
@@ -92,7 +107,9 @@ final class WiringCheck {
             return;
         try {
             net.interconnect(model, true);
-            if (net.getPins().stream().filter(p -> p.getDirection() == Pin.Direction.output).count() > 1)
+            // Outputs that start with high impedance or have a pull resistor are made to share a wire.
+            if (net.getPins().stream().filter(p -> p.getDirection() == Pin.Direction.output
+                    && p.getPullResistor() == PinDescription.PullResistor.none && !p.getValue().isHighZ()).count() > 1)
                 add(pos, "shared", "");
         } catch (PinException e) {
             failed.addAll(net.getPins());

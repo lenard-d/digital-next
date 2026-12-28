@@ -668,7 +668,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
         />
       )}
       {!sim && !presentation && !empty && !errorSet && (
-        <WiringMarks key={`${doc.id}:${doc.snapshot.version}`} snapshot={doc.snapshot} view={view} size={size}
+        <WiringMarks key={`${doc.id}:${doc.snapshot.revision}`} snapshot={doc.snapshot} view={view} size={size}
           setView={setView} pointer={gesture.type === 'none' ? pointer : null} />
       )}
     </div>

@@ -6,6 +6,7 @@
 package de.neemann.digital.next;
 
 import de.neemann.digital.core.element.Keys;
+import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.VisualElement;
 import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
@@ -85,6 +86,52 @@ public class WiringCheckTest extends TestCase {
         assertEquals(2, inspect(doc).length());
         doc.getCircuit().add(part(doc, "absent.dig", 240));
         assertEquals(240, inspect(doc).getJSONObject(0).getInt("x"));
+    }
+
+    public void testATunnelWithoutAWireDoesNotHideOtherFaults() throws Exception {
+        DocumentSession doc = new DocumentSession(1, null);
+        doc.getCircuit().add(part(doc, "And", 100));
+        for (int x = 300; x <= 400; x += 100) {
+            VisualElement tunnel = part(doc, "Tunnel", x);
+            tunnel.getElementAttributes().set(Keys.NETNAME, "T" + x);
+            doc.getCircuit().add(tunnel);
+        }
+        JSONArray result = inspect(doc);
+        assertEquals(result.toString(), 4, result.length());
+        for (int i = 0; i < 2; i++) {
+            assertEquals("error", result.getJSONObject(i).getString("kind"));
+            assertEquals(300 + i * 100, result.getJSONObject(i).getInt("x"));
+            assertEquals("open", result.getJSONObject(i + 2).getString("kind"));
+        }
+        assertEquals("the circuit itself keeps the tunnels", 3, doc.getCircuit().getElements().size());
+    }
+
+    public void testNoHintForOutputsMadeToShareAWire() throws Exception {
+        for (String name : new String[]{"Driver", "PullUp"}) {
+            DocumentSession doc = new DocumentSession(1, null);
+            VisualElement a = part(doc, name, 100);
+            VisualElement b = part(doc, "Driver", 300);
+            doc.getCircuit().add(a).add(b);
+            doc.getCircuit().add(new Wire(output(a), output(b)));
+            assertEquals(name, 0, count(inspect(doc), "shared"));
+        }
+        File bus = new File(Resources.getRoot().getParentFile().getParentFile(), "main/dig/processor/Processor.dig");
+        assertEquals(0, count(inspect(new DocumentSession(1, bus)), "shared"));
+    }
+
+    private Vector output(VisualElement part) {
+        for (Pin pin : part.getPins())
+            if (pin.getDirection() == Pin.Direction.output)
+                return pin.getPos();
+        throw new AssertionError("no output");
+    }
+
+    private int count(JSONArray result, String kind) {
+        int n = 0;
+        for (int i = 0; i < result.length(); i++)
+            if (kind.equals(result.getJSONObject(i).getString("kind")))
+                n++;
+        return n;
     }
 
     private JSONArray inspect(DocumentSession doc) {

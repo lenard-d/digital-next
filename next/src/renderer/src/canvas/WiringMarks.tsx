@@ -36,15 +36,15 @@ type Props = {
   pointer: Pt | null
 }
 
-/** Mounted per revision. Pointer movement never starts a check or changes the revision. */
+/** Mounted per revision, so a save keeps the marks. Pointer movement never starts a check or changes the revision. */
 export function WiringMarks({ snapshot, view, size, setView, pointer }: Props) {
   const [items, setItems] = useState<Finding[]>([])
   const [selected, select] = useState(-1)
-  const { docId, version } = snapshot
+  const { docId, revision } = snapshot
   useEffect(() => {
     let current = true
     const timer = setTimeout(() => {
-      void core<Finding[]>('doc.wiring', { docId, version }).then((result) => {
+      void core<Finding[]>('doc.wiring', { docId, revision }).then((result) => {
         if (current) setItems(result)
       }).catch(() => { /* A closed document no longer needs marks. */ })
     }, 550)
@@ -52,7 +52,7 @@ export function WiringMarks({ snapshot, view, size, setView, pointer }: Props) {
       current = false
       clearTimeout(timer)
     }
-  }, [docId, version])
+  }, [docId, revision])
 
   if (!items.length) return null
   const hovered = pointer ? items.findIndex((f) => Math.hypot(f.x - pointer.x, f.y - pointer.y) * view.scale <= 10) : -1

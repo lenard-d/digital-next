@@ -185,7 +185,7 @@ public final class Sidecar {
         });
         handlers.put("doc.wiring", p -> {
             DocumentSession d = doc(p);
-            if (simulations.containsKey(d.getId()) || d.getVersion() != p.getInt("version"))
+            if (simulations.containsKey(d.getId()) || d.getRevision() != p.getInt("revision"))
                 return new JSONArray();
             // Copy on the request thread. The worker must not share mutable shapes or the library.
             Circuit copy = d.getCircuit().createDeepCopy();
@@ -465,6 +465,7 @@ public final class Sidecar {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
         o.put("version", d.getVersion());
+        o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());
         o.put("canUndo", d.getUndo().undoAvailable());
