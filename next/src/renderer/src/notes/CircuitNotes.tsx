@@ -7,21 +7,22 @@ import { NoteEditor } from './NoteEditor'
 import './notes.css'
 
 type Props = { snapshot: Snapshot; view: View; size: { w: number; h: number }; running: boolean }
+// `before` holds the notes that an edit starts from. The core refuses the edit if they changed since.
 type Drag = { index: number; start: Pt; arrow: boolean; preview?: Note }
 
 export function CircuitNotes({ snapshot, view, size, running }: Props): React.JSX.Element | null {
   const notes = snapshot.notes ?? []
   const [busy, setBusy] = useState(false)
-  const [draft, setDraft] = useState<{ index: number; note: Note; revision: number }>()
+  const [draft, setDraft] = useState<{ index: number; note: Note; before: Note[] }>()
   const [drag, setDrag] = useState<Drag>()
   const [hidden, setHidden] = useState(false)
   const [failure, setFailure] = useState('')
-  async function save(next: Note[]): Promise<void> {
+  async function save(next: Note[], before: Note[]): Promise<void> {
     if (busy || running) return
     setBusy(true)
     setFailure('')
     try {
-      const result = await edit('doc.notes', { notes: next, revision: draft?.revision ?? snapshot.revision })
+      const result = await edit('doc.notes', { notes: next, before })
       if (result) setDraft(undefined)
       else setFailure(t('notesConflict'))
     } catch {
@@ -31,10 +32,10 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
     }
   }
 
-  function replace(index: number, note: Note): void {
-    const next = notes.slice()
+  function replace(index: number, note: Note, before = notes): void {
+    const next = before.slice()
     next[index] = note
-    void save(next)
+    void save(next, before)
   }
   function world(x: number, y: number): Pt {
     const p = toWorld(view, x, y)
@@ -48,7 +49,7 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
     return {
       disabled: locked,
       onClick: (e) => {
-        if (!e.detail || !moved.current) setDraft({ revision: snapshot.revision, index, note: notes[index] })
+        if (!e.detail || !moved.current) setDraft({ before: notes, index, note: notes[index] })
       },
       onPointerDown: (e) => {
         if (e.button !== 0) return
@@ -98,16 +99,16 @@ export function CircuitNotes({ snapshot, view, size, running }: Props): React.JS
       <div className="note-tools">
         {!running && <button disabled={busy || !snapshot.notes} onClick={() => {
           setHidden(false)
-          setDraft({ revision: snapshot.revision, index: notes.length, note: { text: '', ...world(size.w / 2, size.h / 4) } })
+          setDraft({ before: notes, index: notes.length, note: { text: '', ...world(size.w / 2, size.h / 4) } })
         }}>{t('addNote')}</button>}
         {!!notes.length && <button onClick={() => setHidden(!hidden)}>{hidden ? t('showNotes') : t('hideNotes')}</button>}
         {!snapshot.notes && <span role="alert">{t('notesError')}</span>}
         {!draft && failure && <span role="alert">{failure}</span>}
       </div>
       {draft && <NoteEditor initial={draft.note} target={world(size.w / 2, size.h / 2)} busy={busy} failure={failure}
-        close={() => setDraft(undefined)} apply={(note) => replace(draft.index, note)}
-        remove={draft.index < notes.length ? () => void save(notes.filter((_, i) => i !== draft.index)) : undefined}
-        copy={(note) => replace(notes.length, { ...note, x: note.x + 20, y: note.y + 40 })} />}
+        close={() => setDraft(undefined)} apply={(note) => replace(draft.index, note, draft.before)}
+        remove={draft.index < draft.before.length ? () => void save(draft.before.filter((_, i) => i !== draft.index), draft.before) : undefined}
+        copy={(note) => replace(draft.before.length, { ...note, x: note.x + 20, y: note.y + 40 }, draft.before)} />}
     </div>
   )
 }

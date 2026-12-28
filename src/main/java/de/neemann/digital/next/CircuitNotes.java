@@ -26,7 +26,9 @@ final class CircuitNotes {
     static void register(Sidecar sidecar, Map<String, Sidecar.Handler> handlers) {
         handlers.put("doc.notes", p -> {
             DocumentSession doc = sidecar.editable(p);
-            if (doc.getRevision() != p.getInt("revision") || read(doc.getCircuit()) == null)
+            JSONArray current = read(doc.getCircuit());
+            // Other edits do not matter, for example a label that was typed just before.
+            if (current == null || !current.similar(p.getJSONArray("before")))
                 return JSONObject.NULL;
             JSONArray notes = validate(p.getJSONArray("notes"));
             String data = notes.length() == 0 ? "" : notes.toString();

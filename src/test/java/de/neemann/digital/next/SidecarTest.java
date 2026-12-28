@@ -634,6 +634,18 @@ public class SidecarTest extends TestCase {
         f.delete();
     }
 
+    /** For example text that was typed directly before, and whose answer comes later. */
+    public void testNoteConflictsOnlyWithOtherNotes() {
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONArray none = new JSONArray();
+        JSONArray one = new JSONArray().put(p("text", "A", "x", 0, "y", 0));
+        call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
+        JSONObject s = call("doc.notes", p("docId", doc, "notes", one, "before", none));
+        assertTrue(one.similar(s.getJSONArray("notes")));
+        assertTrue(call("doc.notes", p("docId", doc, "notes", none, "before", none)).isNull("value"));
+        assertTrue(one.similar(call("doc.snapshot", p("docId", doc)).getJSONArray("notes")));
+    }
+
     public void testNotesFollowSaveAsUndoRevertAndConflictChecks() throws Exception {
         File dir = Files.createTempDirectory("dn-notes").toFile();
         File file = new File(dir, "example.dig");
@@ -645,8 +657,9 @@ public class SidecarTest extends TestCase {
         JSONArray items = new JSONArray();
         assertEquals(0, saved.getJSONArray("notes").length());
         for (int i = 0; i < 32; i++) {
+            JSONArray old = new JSONArray(items.toString());
             items.put(p("text", "Ä <signal> " + i, "x", -i, "y", i, "arrow", p("x", 5, "y", 7)));
-            saved = call("doc.notes", p("docId", doc, "notes", items, "revision", saved.getInt("revision")));
+            saved = call("doc.notes", p("docId", doc, "notes", items, "before", old));
             assertTrue(saved.getBoolean("modified"));
             assertTrue(items.similar(saved.getJSONArray("notes")));
         }
@@ -663,8 +676,7 @@ public class SidecarTest extends TestCase {
             String xml = new String(z.getInputStream(z.getEntry(copy.getName())).readAllBytes(), StandardCharsets.UTF_8);
             assertFalse(xml.contains("DigitalNextNotes"));
         }
-        JSONObject snapshot = call("doc.snapshot", request);
-        call("doc.notes", p("docId", doc, "notes", new JSONArray(), "revision", snapshot.getInt("revision")));
+        call("doc.notes", p("docId", doc, "notes", new JSONArray(), "before", items));
         call("doc.save", p("docId", doc, "path", copy.getPath()));
         assertTrue(Arrays.equals(original, Files.readAllBytes(copy.toPath())));
         call("doc.undo", request);
