@@ -103,8 +103,12 @@ public final class FsmSessions {
             File target = p.has("path") ? new File(p.getString("path")) : s.file;
             if (target == null)
                 throw new IOException("no file name");
-            // Auto save asks for this: it never overwrites a change made by another program.
-            byte[] written = SafeFile.write(target, s.fsm::save, p.optBoolean("ifUnchanged") && target.equals(s.file) ? s.knownContent : null);
+            // Auto save asks for this: it never overwrites a change made by another program,
+            // and never writes a file that the machine no longer has after "Save As".
+            boolean ifUnchanged = p.optBoolean("ifUnchanged");
+            byte[] written = null;
+            if (!ifUnchanged || target.equals(s.file))
+                written = SafeFile.write(target, s.fsm::save, ifUnchanged ? s.knownContent : null);
             if (written == null)
                 return new JSONObject().put("conflict", true);
             s.knownContent = written;

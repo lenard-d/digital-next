@@ -479,7 +479,8 @@ public final class Sidecar {
 
     /**
      * Saves a document. With "ifUnchanged" (auto save) a file that another program changed
-     * or deleted is not overwritten; the result is then {"conflict": true}.
+     * or deleted is not overwritten; the result is then {"conflict": true}. The same applies to a file
+     * that the document no longer has, because auto save can wait behind "Save As".
      * Other open documents that use the file as a subcircuit are rendered again.
      *
      * @param p the parameters: docId, path (optional), ifUnchanged (optional)
@@ -492,9 +493,9 @@ public final class Sidecar {
         File target = path != null ? new File(path) : d.getFile();
         if (target == null)
             throw new IOException("no file name");
-        if (!p.optBoolean("ifUnchanged") || !target.equals(d.getFile()))
+        if (!p.optBoolean("ifUnchanged"))
             d.save(target);
-        else if (!d.saveIfUnchanged())
+        else if (!target.equals(d.getFile()) || !d.saveIfUnchanged())
             return new JSONObject().put("conflict", true);
         tellOthers(d, target);
         return snapshot(d);

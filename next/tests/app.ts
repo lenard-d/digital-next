@@ -81,11 +81,16 @@ export async function clickElement(win: Page, index: number): Promise<void> {
   await win.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
 }
 
-/** Ends the Java process, as a crash does. The next request starts a new one. */
-export async function crashCore(app: ElectronApplication, win: Page): Promise<void> {
+/** Sends a signal to the Java process. SIGSTOP makes it slow until SIGCONT. */
+export function signalCore(app: ElectronApplication, signal: 'SIGKILL' | 'SIGSTOP' | 'SIGCONT'): void {
   const parent = String(app.process().pid)
   const processes = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/))
   const core = processes.find(([, ppid, ...args]) => ppid === parent && args.includes('de.neemann.digital.next.Sidecar'))!
-  process.kill(Number(core[0]), 'SIGKILL')
+  process.kill(Number(core[0]), signal)
+}
+
+/** Ends the Java process, as a crash does. The next request starts a new one. */
+export async function crashCore(app: ElectronApplication, win: Page): Promise<void> {
+  signalCore(app, 'SIGKILL')
   await expect(win.locator('.toast.error').first()).toBeVisible()
 }

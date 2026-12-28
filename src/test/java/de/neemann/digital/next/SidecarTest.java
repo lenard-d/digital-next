@@ -160,6 +160,35 @@ public class SidecarTest extends TestCase {
         assertEquals(1, dir.listFiles().length);
     }
 
+    /** A slow "Save As" can finish before an auto save that still has the old file. */
+    public void testAutoSaveAfterSaveAsKeepsOldFile() throws Exception {
+        File dir = Files.createTempDirectory("dn-autosave").toFile();
+        int doc = gateCircuit("And");
+        File dig = new File(dir, "a.dig");
+        call("doc.save", p("docId", doc, "path", dig.getPath()));
+        JSONObject edited = call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        crash();
+        call("doc.restore", lost(edited, "docId"));
+        checkAutoSaveAfterSaveAs("doc", p("docId", doc), dig, new File(dir, "b.dig"));
+
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        File machine = new File(dir, "a.fsm");
+        call("fsm.save", p("fsmId", fsm, "path", machine.getPath()));
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0));
+        checkAutoSaveAfterSaveAs("fsm", p("fsmId", fsm), machine, new File(dir, "b.fsm"));
+    }
+
+    private void checkAutoSaveAfterSaveAs(String kind, JSONObject id, File old, File copy) throws Exception {
+        Files.writeString(old.toPath(), "changed by another program");
+        JSONObject manual = new JSONObject(id.toString()).put("path", copy.getPath());
+        JSONObject auto = new JSONObject(id.toString()).put("path", old.getPath()).put("ifUnchanged", true);
+        call(kind + ".save", manual);
+        assertTrue(call(kind + ".save", auto).optBoolean("conflict"));
+        assertEquals("changed by another program", Files.readString(old.toPath()));
+        // The tab keeps the new file, and auto save works there.
+        assertEquals(copy.getPath(), call(kind + ".save", auto.put("path", copy.getPath())).getString("file"));
+    }
+
     /** State machines follow the same rule as circuits. */
     public void testAutoSaveKeepsExternalChangesOfStateMachines() throws Exception {
         File file = new File(Files.createTempDirectory("dn-autosave").toFile(), "a.fsm");
