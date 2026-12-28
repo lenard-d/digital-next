@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { copySelection, deleteSelection, edit, nudgeSelection, revertToOpened } from './actions'
 import { core, dn } from './api'
+import { runCommand } from './commands'
 import type { Snapshot } from './protocol'
 import { activeDoc, useStore, type Selection } from './store'
 
@@ -70,6 +71,18 @@ it('sends each action with the version that its part numbers belong to', async (
   await Promise.all([first, refused])
   expect(activeDoc()?.snapshot.version).toBe(2)
   expect(useStore.getState().toasts).toHaveLength(1)
+})
+
+it.each([
+  { change: 'the circuit is loaded again', act: () => useStore.getState().setDoc(1, () => ({ snapshot: circuit(2, 2) })) },
+  { change: 'another tab is opened', act: () => useStore.getState().addDoc({ ...circuit(5), docId: 2 }) },
+])('adds a prefix to the parts that were selected before $change', async ({ act }) => {
+  select(B)
+  runCommand('addPrefix')
+  act()
+  vi.mocked(core).mockResolvedValue({ outdated: true })
+  useStore.getState().prompt?.onSubmit('X')
+  expect(core).toHaveBeenLastCalledWith('edit.prefix', { docId: 1, version: 1, prefix: 'X', add: true, elements: [1] })
 })
 
 it('Cut gives up when the core is busy, and a late answer deletes nothing', async () => {

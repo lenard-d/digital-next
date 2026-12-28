@@ -5,7 +5,7 @@ import { closeMachine, machineEdit } from './fsm/machines'
 import { activeDoc, activeMachine, useStore } from './store'
 import { TextDraft } from './textDraft'
 
-vi.mock('./api', () => ({ CoreError: class extends Error {}, core: vi.fn(), dn: { unsavedDialog: vi.fn() } }))
+vi.mock('./api', () => ({ CoreError: class extends Error {}, core: vi.fn(), dn: { unsavedDialog: vi.fn(), refusedTextDialog: vi.fn() } }))
 
 const clean = { version: 0, numbering: 0, file: null, modified: false, canUndo: false, canRedo: false, canRevert: false }
 let docId = 0
@@ -108,12 +108,8 @@ it('closes a tab without a question if its only edit failed', async () => {
   expect(useStore.getState().docs).toHaveLength(0)
 })
 
-it.each([
-  { answer: 'cancel', closed: false },
-  { answer: 'save', closed: false }, // refused text cannot be saved
-  { answer: 'discard', closed: true },
-] as const)('refused text in a field asks when the window closes; $answer', async ({ answer, closed }) => {
-  vi.mocked(dn.unsavedDialog).mockResolvedValue(answer)
+it.each([false, true])('refused text in a field asks when the window closes; close without it: %s', async (closed) => {
+  vi.mocked(dn.refusedTextDialog).mockResolvedValue(closed)
   circuit.open()
   const field = new TextDraft('A')
   field.onSend = () => accepted(edit('doc.setAttrs', {}))
@@ -121,7 +117,8 @@ it.each([
   vi.mocked(core).mockRejectedValueOnce(new Error('not a number'))
   field.type('abc')
   expect(await closeAll()).toBe(closed)
-  expect(dn.unsavedDialog).toHaveBeenCalledOnce()
+  expect(dn.refusedTextDialog).toHaveBeenCalledOnce()
+  expect(dn.unsavedDialog).not.toHaveBeenCalled()
   expect(field.text).toBe('abc')
   unmount()
 })

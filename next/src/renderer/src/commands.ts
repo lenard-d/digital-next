@@ -150,7 +150,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           title: t('prefixTitle'),
           label: t('prefixLabel'),
           value: '',
-          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] })),
+          // With the circuit from when the sheet opened, because the part numbers belong to it.
+          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] }, undefined, d)),
         },
       })
     case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }))
