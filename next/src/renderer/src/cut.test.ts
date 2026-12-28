@@ -18,7 +18,7 @@ beforeEach(() => {
   addDoc({ numbering: 0, ...source })
   setDoc(1, () => ({ selection: { elements: [0], wires: [] } }))
   setDoc(2, () => ({ selection: { elements: [1], wires: [] } }))
-  vi.mocked(core).mockResolvedValueOnce({ text: 'part' }).mockResolvedValue(source)
+  vi.mocked(core).mockResolvedValueOnce({ text: 'part', version: 3 }).mockResolvedValue(source)
 })
 
 async function startCut() {
@@ -41,11 +41,11 @@ it('cuts only the copied selection even after changing selection and tab', async
   expect(core).toHaveBeenCalledTimes(2)
 })
 
-it('deletes with the version of the copied selection, so the core can refuse it', async () => {
+it('deletes only if nothing changed since the copy, so the core can refuse it', async () => {
   const finish = await startCut()
   useStore.getState().setDoc(1, () => ({ snapshot: { numbering: 0, ...source, version: 2 } }))
   await finish()
-  expect(core).toHaveBeenLastCalledWith('doc.delete', expect.objectContaining({ version: 1, elements: [0] }))
+  expect(core).toHaveBeenLastCalledWith('doc.delete', expect.objectContaining({ version: 1, elements: [0], copied: 3 }))
 })
 
 it('cancels deletion if the source was closed', async () => {

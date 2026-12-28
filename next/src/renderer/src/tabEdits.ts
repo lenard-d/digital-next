@@ -12,12 +12,10 @@ const CLOSE_WAIT_MS = 3000
 
 /** Edits that are not answered yet, with the id of their tab. */
 const pendingEdits = new Map<Promise<unknown>, number>()
-/** Tabs that are about to close. They take no new edits. */
-const closingTabs = new Set<number>()
 
 /** Sends an edit and shows its result. Returns null without sending it if the tab is about to close. */
 export async function trackEdit<T>(tabId: number, send: () => Promise<T>): Promise<T | null> {
-  if (closingTabs.has(tabId)) return null
+  if (useStore.getState().closingTabs.has(tabId)) return null
   const edit = send()
   pendingEdits.set(edit, tabId)
   try {
@@ -39,13 +37,13 @@ export function answerInTime<T>(answer: Promise<T>): Promise<T | undefined> {
 
 /**
  * Runs a close after the pending edits of the tabs have finished or take too long. `close` must read
- * the tabs again and return false if they stay open. New edits are refused until then.
+ * the tabs again and return false if they stay open. Until then new edits are refused and fields are read-only.
  */
 export async function closeTabs(tabIds: number[], close: () => Promise<boolean>): Promise<boolean> {
   // Fields belong to the active tab.
   const { activeId } = useStore.getState()
   const textAccepted = activeId !== null && tabIds.includes(activeId) ? sendTypedText() : Promise.resolve(true)
-  for (const id of tabIds) closingTabs.add(id)
+  useStore.setState((s) => ({ closingTabs: new Set([...s.closingTabs, ...tabIds]) }))
   let closed = false
   try {
     await answerInTime(Promise.allSettled([...pendingEdits].filter(([, id]) => tabIds.includes(id)).map(([edit]) => edit)))
@@ -54,6 +52,6 @@ export async function closeTabs(tabIds: number[], close: () => Promise<boolean>)
     closed = await close()
     return closed
   } finally {
-    if (!closed) for (const id of tabIds) closingTabs.delete(id)
+    if (!closed) useStore.setState((s) => ({ closingTabs: new Set([...s.closingTabs].filter((id) => !tabIds.includes(id))) }))
   }
 }

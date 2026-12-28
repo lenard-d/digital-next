@@ -150,9 +150,12 @@ public final class Sidecar {
     /**
      * The interface sends the version that its part indices belong to. If parts were removed or
      * reordered since, for example by a request that was still waiting, the indices can mean other parts.
+     * Cut also sends the version that it copied, and must not delete anything if the circuit changed since.
      */
     private boolean isOutdated(JSONObject p) {
         DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
+        if (d != null && p.has("copied") && p.getInt("copied") != d.getVersion())
+            return true;
         boolean namesParts = p.optInt("element", -1) >= 0 || !selection(p).isEmpty();
         return d != null && namesParts && p.has("version") && p.getInt("version") < d.getNumbering();
     }
@@ -251,7 +254,7 @@ public final class Sidecar {
         });
         handlers.put("doc.copy", p -> {
             DocumentSession d = doc(p);
-            return new JSONObject().put("text", d.copySelection(selection(p)));
+            return new JSONObject().put("text", d.copySelection(selection(p))).put("version", d.getVersion());
         });
         handlers.put("doc.pastePreview", p -> {
             DocumentSession d = doc(p);

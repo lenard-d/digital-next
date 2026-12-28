@@ -181,6 +181,25 @@ public class SidecarTest extends TestCase {
         assertEquals(2, s.getJSONArray("elements").length());
     }
 
+    /** The clipboard can take a moment. If the circuit changes until then, Cut would delete something that it did not copy. */
+    public void testCutDeletesOnlyWhatItCopied() {
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject s = call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[0,100],[100,100]]")));
+        int shown = s.getInt("version");
+        JSONArray wires = new JSONArray().put(0);
+        JSONObject copy = call("doc.copy", p("docId", doc, "version", shown, "wires", wires));
+        s = call("doc.insertWires", p("docId", doc, "points", new JSONArray("[[100,100],[200,100]]")));
+        assertEquals("one longer wire", 1, s.getJSONArray("wires").length());
+
+        JSONObject cut = p("docId", doc, "version", shown, "wires", wires, "copied", copy.optInt("version"));
+        assertTrue(call("doc.delete", cut).optBoolean("outdated"));
+        assertEquals(1, call("doc.snapshot", p("docId", doc)).getJSONArray("wires").length());
+
+        // Copy can come after an edit that the interface does not show yet. Nothing changed after the copy, so Cut deletes.
+        copy = call("doc.copy", p("docId", doc, "version", shown, "wires", wires));
+        assertEquals(0, call("doc.delete", cut.put("copied", copy.getInt("version"))).getJSONArray("wires").length());
+    }
+
     /** Runs a change that renumbers parts. After it, requests with the version before are refused. */
     private JSONObject checkRenumbers(JSONObject before, String method, JSONObject params) {
         int doc = before.getInt("docId");

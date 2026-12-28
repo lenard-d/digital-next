@@ -174,9 +174,16 @@ export async function closeDoc(d: DocState | undefined = activeDoc()): Promise<v
 
 export async function closeAll(): Promise<boolean> {
   return closeTabs(useStore.getState().tabOrder, async () => {
+    // A question can stay open for long. Read each tab after it, because a late answer can have changed the tab.
     const { docs, machines } = useStore.getState()
-    for (const d of docs) if (!(await confirmClose(d))) return false
-    for (const m of machines) if (!(await confirmCloseMachine(m))) return false
+    for (const { id } of docs) {
+      const d = useStore.getState().docs.find((x) => x.id === id)
+      if (d && !(await confirmClose(d))) return false
+    }
+    for (const { id } of machines) {
+      const m = useStore.getState().machines.find((x) => x.id === id)
+      if (m && !(await confirmCloseMachine(m))) return false
+    }
     return true
   })
 }
@@ -217,12 +224,13 @@ export async function nudgeSelection(dx: number, dy: number): Promise<void> {
 }
 
 /**
- * The clipboard text of the selected parts, or null with a message. A core that is busy for long
- * counts as a failure, so that a late answer does not change the clipboard or start the delete of Cut.
+ * The clipboard text of the selected parts and the version of the circuit that it comes from, or null
+ * with a message. A core that is busy for long counts as a failure, so that a late answer does not
+ * change the clipboard or start the delete of Cut.
  */
-export async function selectionText(d: DocState): Promise<string | null> {
-  const r = await answerInTime(core<{ text: string | null } | Outdated>('doc.copy', { docId: d.id, version: d.snapshot.version, ...d.selection }))
-  if (r && 'text' in r) return r.text
+export async function copiedParts(d: DocState): Promise<{ text: string | null; version: number } | null> {
+  const r = await answerInTime(core<{ text: string | null; version: number } | Outdated>('doc.copy', { docId: d.id, version: d.snapshot.version, ...d.selection }))
+  if (r && 'text' in r) return r
   toast(t(r ? 'editOutdated' : 'coreBusy'), 'error')
   return null
 }
@@ -230,14 +238,14 @@ export async function selectionText(d: DocState): Promise<string | null> {
 export async function copySelection(cut = false): Promise<void> {
   const d = activeDoc()
   if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-  const text = await selectionText(d)
-  if (!text) return
-  await dn.writeClipboard(text)
+  const copy = await copiedParts(d)
+  if (!copy?.text) return
+  await dn.writeClipboard(copy.text)
   if (!cut) return toast(t('copied'))
 
   const source = useStore.getState().docs.find((doc) => doc.id === d.id)
   if (!source || source.sim) return
-  await edit('doc.delete', { version: d.snapshot.version, ...d.selection }, EMPTY_SEL, source)
+  await edit('doc.delete', { version: d.snapshot.version, copied: copy.version, ...d.selection }, EMPTY_SEL, source)
 }
 
 export function selectAll(): void {

@@ -2,7 +2,7 @@ import { allCommands, type CommandId } from '../../shared/commands'
 import {
   applySnapshot, edit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
-  revertToOpened, runTests, save, selectAll, selectionText, settled, simCall, startSim, stopSim, undo,
+  revertToOpened, runTests, save, selectAll, copiedParts, settled, simCall, startSim, stopSim, undo,
 } from './actions'
 import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
@@ -107,8 +107,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       return run(
         (async () => {
           if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-          const text = await selectionText(d)
-          if (text) await beginPaste(text)
+          const copy = await copiedParts(d)
+          if (copy?.text) await beginPaste(copy.text)
         })(),
       )
     case 'delete': return run(deleteSelection())

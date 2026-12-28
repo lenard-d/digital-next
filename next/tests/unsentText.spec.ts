@@ -223,6 +223,25 @@ test('text typed after Enter stays when the answer to Enter comes', async () => 
   await quit(app)
 })
 
+test('a field takes no text while its tab closes, so no text is lost', async () => {
+  const file = twoParts('CloseText')
+  const { app, win } = await launch()
+  await command(app, 'openPath', file)
+  await typeInA(win, 'Label', 'New')
+  await delayAnswers(app, 'doc.setAttrs')
+  const closing = command(app, 'closeTab')
+  await win.waitForTimeout(300)
+  const field = win.locator('#attr-Label')
+  await field.focus()
+  await win.keyboard.type('er')
+  await expect(field).toHaveValue('New')
+  await expect(field).not.toBeEditable()
+  await closing
+  await expect(win.locator('.tab')).toHaveCount(0)
+  expect(readFileSync(file, 'utf8')).toContain('<string>New</string>')
+  await quit(app)
+})
+
 /** A circuit file with one ROM. */
 function rom(): string {
   const file = join(mkdtempSync(join(tmpdir(), 'dn-text-')), 'Rom.dig')
