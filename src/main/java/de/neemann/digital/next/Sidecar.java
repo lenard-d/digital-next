@@ -138,13 +138,37 @@ public final class Sidecar {
             Handler h = handlers.get(method);
             if (h == null)
                 throw new IllegalArgumentException("unknown method: " + method);
-            Object result = h.handle(params);
+            Object result = isOutdated(params) ? outdated() : h.handle(params);
             protocol.result(id, result);
         } catch (Throwable e) {
             StringWriter sw = new StringWriter();
             e.printStackTrace(new PrintWriter(sw));
             protocol.error(id, ErrorText.of(e), sw.toString());
         }
+    }
+
+    /**
+     * The interface sends the version that its part indices belong to. If parts were removed or
+     * reordered since, for example by a request that was still waiting, the indices can mean other parts.
+     * Cut also sends the version that it copied, and must not delete anything if the circuit changed since.
+     */
+    private boolean isOutdated(JSONObject p) {
+        DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
+        if (d == null || !p.has("version"))
+            return false;
+        if (p.has("copied") && p.getInt("copied") != d.getVersion())
+            return true;
+        int version = p.getInt("version");
+        ItemSelection sel = ItemSelection.fromJson(p.optJSONArray("elements"), p.optJSONArray("wires"));
+        boolean namesParts = p.optInt("element", -1) >= 0 || !sel.isEmpty();
+        return (namesParts && version < d.getNumbering()) || (sel.hasWires() && !d.getWireNumbers().knows(version));
+    }
+
+    /**
+     * @return the answer to a request that was refused because its indices are too old
+     */
+    static JSONObject outdated() {
+        return new JSONObject().put("outdated", true);
     }
 
     /**
@@ -162,6 +186,7 @@ public final class Sidecar {
 
         handlers.put("doc.new", p -> openDoc(null));
         handlers.put("doc.open", p -> openDoc(new File(p.getString("path"))));
+        handlers.put("doc.compare", p -> CircuitComparison.read(doc(p), p.optString("path", null)));
         handlers.put("doc.close", p -> {
             int id = p.getInt(DOC_ID);
             stopSimulation(id);
@@ -227,6 +252,14 @@ public final class Sidecar {
             d.moveSelection(selection(p), new Vector(p.optInt("dx"), p.optInt("dy")), p.optInt("rot"));
             return snapshot(d);
         });
+        handlers.put("doc.extract", p -> {
+            DocumentSession d = editable(p);
+            if (p.getInt("revision") != d.getRevision() || d.getFile() != null && !d.getFile().getPath().equals(p.optString("file")))
+                return outdated();
+            ExtractSubcircuit extraction = new ExtractSubcircuit(d, selection(p));
+            extraction.create(p.getString("name"));
+            return snapshot(d).put("kept", extraction.kept()).put("addedTunnels", extraction.addedTunnels());
+        });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);
             d.deleteSelection(selection(p));
@@ -234,7 +267,7 @@ public final class Sidecar {
         });
         handlers.put("doc.copy", p -> {
             DocumentSession d = doc(p);
-            return new JSONObject().put("text", d.copySelection(selection(p)));
+            return new JSONObject().put("text", d.copySelection(selection(p))).put("version", d.getVersion());
         });
         handlers.put("doc.pastePreview", p -> {
             DocumentSession d = doc(p);
@@ -314,6 +347,7 @@ public final class Sidecar {
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         EditTools.register(this, handlers);
+        CircuitNotes.register(this, handlers);
     }
 
     private JSONObject renderItems(List<Movable> items) {
@@ -410,7 +444,7 @@ public final class Sidecar {
     /**
      * Saves a document. With "ifUnchanged" (auto save) a file that another program changed
      * or deleted is not overwritten; the result is then {"conflict": true}.
-     * Other open documents get the new version of the file as a subcircuit.
+     * Other open documents that use the file as a subcircuit are rendered again.
      *
      * @param p the parameters: docId, path (optional), ifUnchanged (optional)
      * @return the snapshot or the conflict
@@ -422,18 +456,17 @@ public final class Sidecar {
         File target = path != null ? new File(path) : d.getFile();
         if (target == null)
             throw new IOException("no file name");
-        if (p.optBoolean("ifUnchanged") && target.equals(d.getFile()) && d.changedOnDisk())
+        if (!p.optBoolean("ifUnchanged") || !target.equals(d.getFile()))
+            d.save(target);
+        else if (!d.saveIfUnchanged())
             return new JSONObject().put("conflict", true);
-        d.save(target);
         for (DocumentSession other : docs.values()) {
             if (other == d)
                 continue;
             if (simulations.containsKey(other.getId()))
                 other.fileSavedLater(target);
-            else {
-                other.fileSaved(target);
+            else if (other.fileSaved(target))
                 protocol.event("doc.changed", snapshot(other));
-            }
         }
         return snapshot(d);
     }
@@ -447,12 +480,17 @@ public final class Sidecar {
     JSONObject snapshot(DocumentSession d) {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
+        o.put("numbering", d.getNumbering());
+        o.put("wireMap", d.getWireNumbers().changesToSend(d.getVersion(), d.getCircuit().getWires().size()));
         o.put("version", d.getVersion());
+        o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());
         o.put("canUndo", d.getUndo().undoAvailable());
         o.put("canRedo", d.getUndo().redoAvailable());
         o.put("canRevert", d.canRevertToOpened());
+        JSONArray notes = CircuitNotes.read(d.getCircuit());
+        o.put("notes", notes == null ? JSONObject.NULL : notes);
         if (d.getUndo().undoAvailable())
             o.put("undoLabel", d.getUndo().getUndoModification().toString());
         if (d.getUndo().redoAvailable())
@@ -461,8 +499,10 @@ public final class Sidecar {
         return o;
     }
 
-    private static ItemSelection selection(JSONObject p) {
-        return ItemSelection.fromJson(p.optJSONArray("elements"), p.optJSONArray("wires"));
+    /** The selected items. Edits since the version of the request can have changed the wire numbers. */
+    private ItemSelection selection(JSONObject p) {
+        ItemSelection sel = ItemSelection.fromJson(p.optJSONArray("elements"), p.optJSONArray("wires"));
+        return p.has("version") ? sel.follow(doc(p).getWireNumbers(), p.getInt("version")) : sel;
     }
 
     /**
