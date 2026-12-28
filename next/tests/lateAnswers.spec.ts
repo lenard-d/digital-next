@@ -117,34 +117,45 @@ async function crashCore(app: ElectronApplication, win: Page): Promise<void> {
   await expect(win.locator('.toast.error')).toBeVisible()
 }
 
-test('after a crash of the core a new tab takes edits, and an old tab cannot change it', async () => {
+/** The labels of the parts in the tab of a file, also if it is not the active tab. */
+async function labels(win: Page, file: string): Promise<string[]> {
+  return win.evaluate((path) => {
+    type S = { docs: { snapshot: { file: string; elements: { label: string }[] } }[] }
+    const s = (window as unknown as { __dnState: () => S }).__dnState()
+    return s.docs.find((d) => d.snapshot.file === path)!.snapshot.elements.map((e) => e.label)
+  }, file)
+}
+
+async function openAndRename(app: ElectronApplication, win: Page, file: string): Promise<void> {
+  await command(app, 'openPath', file)
+  await clickElement(win, 0)
+  const field = win.locator('#attr-Label')
+  await expect(field).toHaveValue('A')
+  await expect(field).toBeEditable()
+  await field.fill('New')
+  await field.press('Enter')
+  await expect.poll(() => labels(win, file)).toEqual(['New', 'B', 'C'])
+}
+
+test('after a crash of the core a new tab is not locked like a tab that was closed before', async () => {
+  const { app, win } = await launch()
+  await command(app, 'openPath', circuitFile('Closed', inputs(1)))
+  await command(app, 'closeTab')
+  await expect(win.locator('.tab')).toHaveCount(0)
+  await crashCore(app, win)
+  await openAndRename(app, win, circuitFile('Next', inputs(1)))
+  await quit(app)
+})
+
+test('after a crash of the core an old tab and a new tab stay separate', async () => {
   const { app, win } = await launch()
   const old = circuitFile('Old', inputs(1))
   const before = readFileSync(old, 'utf8')
-  await command(app, 'openPath', circuitFile('Closed', inputs(1)))
   await command(app, 'openPath', old)
-  await win.locator('.tab', { hasText: 'Closed' }).click()
-  await command(app, 'closeTab')
-  await expect(win.locator('.tab')).toHaveCount(1)
   await crashCore(app, win)
-
-  const labels = (tab: string): Promise<string[]> =>
-    win.evaluate((name) => {
-      type S = { docs: { snapshot: { file: string; elements: { label: string }[] } }[] }
-      const s = (window as unknown as { __dnState: () => S }).__dnState()
-      return s.docs.find((d) => d.snapshot.file.includes(name))!.snapshot.elements.map((e) => e.label)
-    }, tab)
-  for (const name of ['First', 'Second']) {
-    await command(app, 'openPath', circuitFile(name, inputs(1)))
-    await clickElement(win, 0)
-    await expect(win.locator('#attr-Label')).toHaveValue('A')
-    await win.locator('#attr-Label').fill(name)
-    await win.locator('#attr-Label').press('Enter')
-    await expect.poll(() => labels(name)).toEqual([name, 'B', 'C'])
-  }
-  expect(await labels('Old')).toEqual(['A', 'B', 'C'])
-
-  // The old tab has lost its circuit in the core. Save says so and does not write another circuit into the file.
+  await openAndRename(app, win, circuitFile('Next', inputs(1)))
+  expect(await labels(win, old)).toEqual(['A', 'B', 'C'])
+  // The new core does not know the old circuit, so Save must not write another one into its file.
   await win.locator('.tab', { hasText: 'Old' }).click()
   await command(app, 'save')
   expect(readFileSync(old, 'utf8')).toBe(before)
