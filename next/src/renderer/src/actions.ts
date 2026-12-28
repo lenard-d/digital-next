@@ -40,22 +40,25 @@ export async function settled(): Promise<void> {
   await new Promise((r) => requestAnimationFrame(r))
 }
 
-async function loadLibrary(docId: number): Promise<void> {
+export async function loadLibrary(docId: number): Promise<void> {
   const library = await core<LibNode>('lib.tree', { docId })
   useStore.getState().setDoc(docId, () => ({ library }))
 }
 
-export async function extractSubcircuit(d: DocState, name: string): Promise<void> {
-  const result = await edit('doc.extract', {
-    name: name.trim(), revision: d.snapshot.revision, file: d.snapshot.file, ...d.selection,
-  }, undefined, d).catch((error: unknown) => {
-    toast(extractionError(error instanceof Error ? error.message : ''), 'error')
-    return null
-  })
-  if (!result) return
-  const message = extractionResult(result.kept ?? [], result.addedTunnels ?? false)
-  if (message) toast(message)
-  await loadLibrary(d.id)
+/** Moves the parts that were selected in `d` to a new file. Resolves to false if the user has to choose another name. */
+export async function extractSubcircuit(d: DocState, name: string): Promise<boolean> {
+  try {
+    const result = await edit('doc.extract', {
+      name: name.trim(), label: t('extractUndo', name.trim()), file: d.snapshot.file, ...d.selection,
+    }, undefined, d)
+    const message = result && extractionResult(result.kept ?? [], result.addedTunnels ?? false)
+    if (message) toast(message)
+    return true
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : ''
+    toast(extractionError(reason), 'error')
+    return !/^extract(Invalid|Exists)/.test(reason)
+  }
 }
 
 export async function newDoc(): Promise<void> {

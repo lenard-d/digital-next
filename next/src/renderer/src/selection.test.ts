@@ -117,13 +117,13 @@ it('ignores a late extraction result after another edit has changed the circuit'
   expect(activeDoc()?.selection).toEqual(B)
 })
 
-it('uses the original file and revision when the subcircuit name arrives late', () => {
+it('uses the original file and parts when the subcircuit name arrives late', () => {
   useStore.getState().setDoc(1, () => ({ snapshot: { ...circuit(2), revision: 1, file: '/old.dig' } }))
   runCommand('extract')
   useStore.getState().setDoc(1, () => ({ snapshot: { ...circuit(3), revision: 2, file: '/new.dig' }, selection: B }))
   vi.mocked(core).mockResolvedValue({ outdated: true })
   useStore.getState().prompt?.onSubmit('Vote')
   expect(core).toHaveBeenCalledWith('doc.extract', {
-    docId: 1, revision: 1, version: 2, file: '/old.dig', name: 'Vote', ...A,
+    docId: 1, version: 2, label: expect.any(String), file: '/old.dig', name: 'Vote', ...A,
   })
 })

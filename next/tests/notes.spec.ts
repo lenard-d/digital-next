@@ -123,3 +123,67 @@ test('a late answer does not drop typed text or overwrite an undo', async () => 
     await quit(app)
   }
 })
+
+test('the keys act on the circuit after a click on a button of the notes', async () => {
+  const { app, win } = await launch()
+  try {
+    await command(app, 'new')
+    const button = (name: RegExp) => win.getByRole('button', { name })
+    const editor = win.getByRole('dialog')
+    const note = button(/^Text$/)
+    const add = async (): Promise<void> => {
+      await button(/^(Add note|Notiz hinzufügen)$/).click()
+      await editor.getByRole('textbox').fill('Text')
+      await editor.getByRole('button', { name: /Apply|Übernehmen/ }).click()
+      await expect(note).toBeEnabled()
+    }
+    await add()
+    await win.keyboard.press('ControlOrMeta+z')
+    await expect(note).toHaveCount(0)
+
+    await add()
+    const at = (await note.boundingBox())!
+    await drag(win, { x: at.x + 8, y: at.y + 8 }, { x: at.x + 108, y: at.y + 58 })
+    await expect.poll(async () => (await note.boundingBox())!.x).toBeGreaterThan(at.x + 90)
+    await expect(note).toBeEnabled()
+    await win.keyboard.press('ControlOrMeta+z')
+    await expect.poll(async () => (await note.boundingBox())!.x).toBe(at.x)
+
+    await button(/^(Hide notes|Notizen ausblenden)$/).click()
+    await win.keyboard.press('ControlOrMeta+z')
+    await expect(button(/^(Show notes|Hide notes|Notizen zeigen|Notizen ausblenden)$/)).toHaveCount(0)
+    await win.keyboard.press('ControlOrMeta+Shift+z')
+    await button(/^(Show notes|Notizen zeigen)$/).click()
+    await win.keyboard.press(' ')
+    await expect(win.locator('.simbar')).toBeVisible()
+  } finally {
+    await quit(app)
+  }
+})
+
+test('a file dropped on the window does not drop the text of an open note', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'dn-notes-')), 'Dropped.dig')
+  writeFileSync(file, '<circuit><version>2</version><attributes/><visualElements/><wires/></circuit>')
+  const { app, win } = await launch()
+  try {
+    await command(app, 'new')
+    const drop = async (): Promise<void> => {
+      const cdp = await win.context().newCDPSession(win)
+      const data = { items: [], files: [file], dragOperationsMask: 1 }
+      for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: 600, y: 400, data })
+    }
+    await win.getByRole('button', { name: /^(Add note|Notiz hinzufügen)$/ }).click()
+    const text = win.getByRole('dialog').getByRole('textbox')
+    await text.fill('Unfinished')
+    await drop()
+    await expect(win.getByRole('alert')).toHaveText(/Apply or cancel the note first|Erst die Notiz/)
+    await expect(text).toHaveValue('Unfinished')
+    await expect(win.locator('.tab')).toHaveCount(1)
+
+    await win.getByRole('dialog').getByRole('button', { name: /Cancel|Abbrechen/ }).click()
+    await drop()
+    await expect(win.locator('.tab.active')).toContainText('Dropped')
+  } finally {
+    await quit(app)
+  }
+})

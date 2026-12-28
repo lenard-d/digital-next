@@ -59,6 +59,7 @@ final class ExtractSubcircuit {
     private final List<VisualElement> kept = new ArrayList<>();
     private final Set<String> names = new HashSet<>();
     private boolean tunnels;
+    private File file;
 
     ExtractSubcircuit(DocumentSession doc, ItemSelection selection) throws Exception {
         this.doc = doc;
@@ -90,6 +91,13 @@ final class ExtractSubcircuit {
 
     boolean addedTunnels() {
         return tunnels;
+    }
+
+    /**
+     * @return the new file
+     */
+    File file() {
+        return file;
     }
 
     private void checkParts() throws IOException {
@@ -204,11 +212,11 @@ final class ExtractSubcircuit {
         }
     }
 
-    void create(String name) throws Exception {
+    void create(String name, String label) throws Exception {
         if (!name.matches("[\\p{L}0-9_][\\p{L}0-9_ -]{0,63}") || name.endsWith(" ")
                 || name.toUpperCase(Locale.ROOT).matches("CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]"))
             throw new IOException("extractInvalid");
-        File file = new File(doc.getFile().getParentFile(), name + ".dig");
+        file = new File(doc.getFile().getParentFile(), name + ".dig");
         doc.getLibrary().updateEntries();
         if (doc.getLibrary().getElementNodeOrNull(file.getName()) != null || file.exists())
             throw new IOException("extractExists:" + file.getName());
@@ -235,7 +243,7 @@ final class ExtractSubcircuit {
 
             @Override
             public String toString() {
-                return "Create " + file.getName();
+                return label;
             }
         });
         doc.partsRenumbered();

@@ -80,3 +80,21 @@ for (const hertz of [5, 100]) test(`trace a wire while a clock runs at ${hertz} 
     await quit(app)
   }
 })
+
+test('Escape on a button of the trace panel closes the trace and keeps the simulation', async () => {
+  const { app, win } = await launch()
+  try {
+    await command(app, 'openPath', resolve(__dirname, '../../docs/demo/Mehrheit.dig'))
+    await command(app, 'simStart')
+    const panel = win.locator('.wire-trace')
+    await panel.getByRole('spinbutton').press('Enter')
+    await expect(panel.getByRole('list')).toBeVisible()
+    await panel.getByRole('button').first().press('Escape')
+    await expect(panel.getByRole('list')).toHaveCount(0)
+    // A stop would be drawn when the next command is done.
+    await command(app, 'fit')
+    await expect(win.locator('.simbar')).toBeVisible()
+  } finally {
+    await quit(app)
+  }
+})
