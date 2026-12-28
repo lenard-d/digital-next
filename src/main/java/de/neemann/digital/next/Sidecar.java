@@ -36,9 +36,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * The Digital Next sidecar. Reads JSON requests from stdin, one per line,
@@ -51,11 +48,6 @@ public final class Sidecar {
     private static final String SVG_SETTINGS_FILE = ".digitalnext-svg.cfg";
 
     private final Protocol protocol;
-    private final ExecutorService checks = Executors.newSingleThreadExecutor(r -> {
-        Thread worker = new Thread(r, "wiring-check");
-        worker.setDaemon(true);
-        return worker;
-    });
     private final HashMap<String, Handler> handlers = new HashMap<>();
     private final HashMap<Integer, DocumentSession> docs = new HashMap<>();
     private final HashMap<Integer, SnapshotRenderer> renderers = new HashMap<>();
@@ -182,15 +174,6 @@ public final class Sidecar {
             if (p.optBoolean("full"))
                 renderer(d).reset();
             return snapshot(d);
-        });
-        handlers.put("doc.wiring", p -> {
-            DocumentSession d = doc(p);
-            if (simulations.containsKey(d.getId()) || d.getRevision() != p.getInt("revision"))
-                return new JSONArray();
-            // Copy on the request thread. The worker must not share mutable shapes or the library.
-            Circuit copy = d.getCircuit().createDeepCopy();
-            File root = d.getLibrary().getRootFilePath();
-            return CompletableFuture.supplyAsync(() -> WiringCheck.inspect(copy, root), checks);
         });
         handlers.put("doc.save", this::save);
         handlers.put("doc.refresh", p -> {
@@ -330,6 +313,7 @@ public final class Sidecar {
         Features.register(this, handlers);
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
+        WiringCheck.register(this, handlers);
         EditTools.register(this, handlers);
     }
 

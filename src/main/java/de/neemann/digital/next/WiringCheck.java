@@ -27,6 +27,9 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static de.neemann.digital.draw.shapes.GenericShape.SIZE;
 
@@ -35,6 +38,23 @@ final class WiringCheck {
     private final JSONArray findings = new JSONArray();
     private final Set<Pin> failed = new HashSet<>();
     private final HashMap<Vector, Integer> ends = new HashMap<>();
+
+    static void register(Sidecar sidecar, HashMap<String, Sidecar.Handler> handlers) {
+        ExecutorService checks = Executors.newSingleThreadExecutor(r -> {
+            Thread worker = new Thread(r, "wiring-check");
+            worker.setDaemon(true);
+            return worker;
+        });
+        handlers.put("doc.wiring", p -> {
+            DocumentSession d = sidecar.doc(p);
+            if (sidecar.getSimulations().containsKey(d.getId()) || d.getRevision() != p.getInt("revision"))
+                return new JSONArray();
+            // Copy on the request thread. The worker must not share mutable shapes or the library.
+            Circuit copy = d.getCircuit().createDeepCopy();
+            File root = d.getLibrary().getRootFilePath();
+            return CompletableFuture.supplyAsync(() -> inspect(copy, root), checks);
+        });
+    }
 
     static JSONArray inspect(Circuit copy, File root) {
         WiringCheck check = new WiringCheck();
