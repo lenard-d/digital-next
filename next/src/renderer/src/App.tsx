@@ -4,18 +4,20 @@ import { activeDoc, useActiveDoc, useActiveMachine, useStore, applyFrame, toast,
 import { Canvas } from './canvas/Canvas'
 import { Palette } from './palette/Palette'
 import { Inspector } from './inspector/Inspector'
-import { applySnapshot, closeAll, run, showSimError, openPath, refreshFromDisk } from './actions'
+import { applySnapshot, run, showSimError, openPath, refreshFromDisk } from './actions'
 import { installShortcuts, runCommand, runMenuCommand } from './commands'
 import { dn, core } from './api'
 import type { SimError, SimFrame, Snapshot } from './protocol'
 import { Welcome } from './shell/Welcome'
 import { BottomPanel } from './panels/BottomPanel'
+import { blockedByNote } from './notes/NoteEditor'
 import { CommandPalette } from './shell/CommandPalette'
 import { AnalysisView } from './analysis/AnalysisView'
 import { ShortcutsSheet } from './shell/ShortcutsSheet'
 import { ComponentHelp } from './shell/ComponentHelp'
 import { useMenuSync } from './shell/menuSync'
 import { useAutoSave } from './shell/autoSave'
+import { closeWindow } from './shell/closeWindow'
 import { applyUiSettings } from './shell/uiSettings'
 import { StatsSheet } from './shell/StatsSheet'
 import { OrderSheet } from './shell/OrderSheet'
@@ -30,7 +32,7 @@ import { setLanguage, t } from '../../shared/i18n'
 export function App(): React.JSX.Element {
   const doc = useActiveDoc()
   const machine = useActiveMachine()
-  const { paletteOpen, inspectorOpen, panelOpen, presentation, commandOpen, analysisOpen, shortcutsOpen, statsOpen, orderKind, prompt, memoryOf, helpFor, toasts } = useStore()
+  const { paletteOpen, inspectorOpen, panelOpen, presentation, commandOpen, analysisOpen, analysisSession, shortcutsOpen, statsOpen, orderKind, prompt, memoryOf, helpFor, toasts } = useStore()
   const [ready, setReady] = useState(false)
   const [dropping, setDropping] = useState(false)
   useMenuSync()
@@ -51,12 +53,8 @@ export function App(): React.JSX.Element {
         }
       }),
       dn.onCloseRequest(() => {
-        run(
-          (async () => {
-            if (await closeAll()) await dn.closeOk()
-            else await dn.closeCancelled()
-          })(),
-        )
+        if (blockedByNote()) void dn.closeCancelled()
+        else run(closeWindow())
       }),
       installShortcuts(),
       dn.onSettingsChanged(() => {
@@ -141,7 +139,7 @@ export function App(): React.JSX.Element {
       </div>
       {doc && <StatusBar doc={doc} />}
       {commandOpen && <CommandPalette />}
-      {analysisOpen && (doc || analysisOpen !== 'circuit') && <AnalysisView doc={doc} mode={analysisOpen} />}
+      {analysisOpen && <AnalysisView key={analysisSession} mode={analysisOpen} />}
       {shortcutsOpen && <ShortcutsSheet />}
       {statsOpen && doc && <StatsSheet doc={doc} />}
       {orderKind && doc && <OrderSheet doc={doc} kind={orderKind} />}
