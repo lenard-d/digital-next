@@ -254,10 +254,12 @@ public final class Sidecar {
         });
         handlers.put("doc.extract", p -> {
             DocumentSession d = editable(p);
-            if (p.getInt("revision") != d.getRevision() || d.getFile() != null && !d.getFile().getPath().equals(p.optString("file")))
+            if (d.getFile() != null && !d.getFile().getPath().equals(p.optString("file")))
                 return outdated();
             ExtractSubcircuit extraction = new ExtractSubcircuit(d, selection(p));
-            extraction.create(p.getString("name"));
+            extraction.create(p.getString("name"), p.optString("label", "extract"));
+            tellOthers(d, extraction.file());
+            sendLibraryChanged(d);
             return snapshot(d).put("kept", extraction.kept()).put("addedTunnels", extraction.addedTunnels());
         });
         handlers.put("doc.delete", p -> {
@@ -437,7 +439,8 @@ public final class Sidecar {
             s.stop();
         DocumentSession d = docs.get(docId);
         if (d != null)
-            d.applyFilesSavedLater();
+            for (File file : d.takeFilesSavedLater())
+                fileSaved(d, file);
         return s;
     }
 
@@ -460,15 +463,39 @@ public final class Sidecar {
             d.save(target);
         else if (!d.saveIfUnchanged())
             return new JSONObject().put("conflict", true);
+        tellOthers(d, target);
+        return snapshot(d);
+    }
+
+    /**
+     * Tells the other open documents that a file was written. Those that use it are rendered again.
+     * A document that simulates gets the news when the simulation stops.
+     */
+    private void tellOthers(DocumentSession writer, File file) throws IOException {
         for (DocumentSession other : docs.values()) {
-            if (other == d)
+            if (other == writer)
                 continue;
             if (simulations.containsKey(other.getId()))
-                other.fileSavedLater(target);
-            else if (other.fileSaved(target))
+                other.fileSavedLater(file);
+            else if (fileSaved(other, file))
                 protocol.event("doc.changed", snapshot(other));
         }
-        return snapshot(d);
+    }
+
+    /**
+     * @return true if the document uses the file and has to be rendered again
+     */
+    private boolean fileSaved(DocumentSession d, File file) throws IOException {
+        boolean known = d.getLibrary().getElementNodeOrNull(file.getName()) != null;
+        boolean used = d.fileSaved(file);
+        if (!known && d.getLibrary().getElementNodeOrNull(file.getName()) != null)
+            sendLibraryChanged(d);
+        return used;
+    }
+
+    /** The interface then reads the list of parts again. */
+    private void sendLibraryChanged(DocumentSession d) {
+        protocol.event("lib.changed", new JSONObject().put(DOC_ID, d.getId()));
     }
 
     /**

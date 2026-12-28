@@ -1,11 +1,11 @@
 import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
 import {
-  applySnapshot, edit, extractSubcircuit,
+  accepted, applySnapshot, edit, extractSubcircuit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
   revertToOpened, runTests, save, selectAll, copiedParts, settled, simCall, startSim, stopSim, undo,
 } from './actions'
-import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
+import { activeDoc, activeMachine, isOwnFile, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
 import { t } from '../../shared/i18n'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
@@ -38,6 +38,10 @@ export function runMenuCommand(id: string, arg?: unknown): void {
 }
 export const menuCommandsDoneCount = (): number => menuCommandsDone
 
+/** The command palette closes before it runs a command, but it can still be in the document then. */
+const sheetOpen = (): boolean =>
+  useStore.getState().commandOpen || document.querySelector('[role="dialog"]:not(.command-palette)') !== null
+
 /** Runs a command from the menu, the command palette or a shortcut. */
 export function runCommand(id: CommandId | string, arg?: unknown): void {
   // Undo and redo in a text field change only the text, so it stays open.
@@ -48,6 +52,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
   if (id.startsWith('openPath:')) return run(openPath(id.slice(9)))
   if (id.startsWith('help:')) return st.set({ helpFor: id.slice(5) })
   if (id.startsWith('tableExport:')) return void window.dispatchEvent(new CustomEvent('dn-table-export', { detail: id.slice(12) }))
+  // The tab behind an open sheet would close, and the sheet would stay.
+  if (id === 'closeTab' && st.activeId !== null && sheetOpen()) return
   const m = activeMachine()
   if (m && runMachineCommand(id, m)) return
   switch (id) {
@@ -126,13 +132,14 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       if (!d) return
       if (d.sim) return toast(t('editLocked'))
       if (!d.snapshot.file) return toast(t('extractSave'))
+      if (!isOwnFile(d.snapshot.file)) return toast(t('extractExample'))
       if (!d.selection.elements.length) return toast(t('extractSelect'))
       return st.set({
         prompt: {
           title: t('extract'),
           label: t('extractName'),
           value: '',
-          onSubmit: (name) => run(extractSubcircuit(d, name)),
+          onSubmit: (name) => accepted(extractSubcircuit(d, name)),
         },
       })
     case 'rotate':

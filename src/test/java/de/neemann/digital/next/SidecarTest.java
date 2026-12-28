@@ -276,10 +276,15 @@ public class SidecarTest extends TestCase {
     /** Saves a document and returns the other documents that were rendered again. */
     private Set<Integer> save(int doc, File dir, String name) {
         call("doc.save", p("docId", doc, "path", new File(dir, name).getPath()));
+        return events("doc.changed");
+    }
+
+    /** The documents named by the events of the last call. */
+    private Set<Integer> events(String name) {
         Set<Integer> changed = new HashSet<>();
         for (String line : out.toString(StandardCharsets.UTF_8).split("\n")) {
             JSONObject o = new JSONObject(line);
-            if (o.optString("event").equals("doc.changed"))
+            if (o.optString("event").equals(name))
                 changed.add(o.getJSONObject("params").getInt("docId"));
         }
         return changed;
@@ -769,7 +774,7 @@ public class SidecarTest extends TestCase {
 
     private JSONObject extraction(JSONObject snapshot, String name, int... parts) {
         return p("docId", snapshot.getInt("docId"), "version", snapshot.getInt("version"),
-                "revision", snapshot.getInt("revision"), "file", snapshot.optString("file"),
+                "file", snapshot.optString("file"),
                 "name", name, "elements", new JSONArray(parts));
     }
 
@@ -806,9 +811,43 @@ public class SidecarTest extends TestCase {
         assertTrue(fails("doc.extract", extraction(saved, "Taken", 2)));
         assertEquals("keep", Files.readString(existing.toPath()));
         assertEquals(saved.getInt("version"), call("doc.snapshot", p("docId", doc)).getInt("version"));
-        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        call("doc.delete", p("docId", doc, "elements", new JSONArray("[3]")));
         assertTrue(call("doc.extract", extraction(saved, "Logic", 2)).getBoolean("outdated"));
         assertFalse(new File(folder, "Logic.dig").exists());
+    }
+
+    /** An edit that keeps the part numbers does not refuse the extraction, for example auto save or typed text. */
+    public void testExtractAfterEditWithSameNumbers() throws Exception {
+        File folder = Files.createTempDirectory("extract").toFile();
+        int doc = gateCircuit("And");
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        call("doc.setAttrs", p("docId", doc, "element", 0, "values", p("Label", "Changed")));
+        JSONObject after = call("doc.extract", extraction(saved, "Logic", 2).put("label", "Teil erstellen"));
+        assertEquals("Teil erstellen", after.getString("undoLabel"));
+        JSONArray pins = after.getJSONArray("elements").getJSONObject(3).getJSONArray("pins");
+        assertEquals("Changed", pins.getJSONArray(0).getString(3));
+    }
+
+    /** Every other open circuit of the folder can use the new part at once, or after its simulation stops. */
+    public void testExtractUpdatesOtherCircuits() throws Exception {
+        File folder = Files.createTempDirectory("extract").toFile();
+        int doc = gateCircuit("And");
+        JSONObject saved = call("doc.save", p("docId", doc, "path", new File(folder, "Parent.dig").getPath()));
+        int idle = parentOf(folder, "Logic.dig", "Idle.dig");
+        int running = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", running, "name", "In", "x", 0, "y", 0));
+        save(running, folder, "Running.dig");
+        call("sim.start", p("docId", running));
+
+        call("doc.extract", extraction(saved, "Logic", 2));
+        assertEquals(Set.of(doc, idle), events("lib.changed"));
+        assertEquals(Set.of(idle), events("doc.changed"));
+        assertEquals(3, pinsOf(idle));
+
+        call("sim.stop", p("docId", running));
+        assertEquals(Set.of(running), events("lib.changed"));
+        JSONArray parts = call("doc.insertElement", p("docId", running, "name", "Logic.dig", "x", 200, "y", 0)).getJSONArray("elements");
+        assertEquals(3, parts.getJSONObject(1).getJSONArray("pins").length());
     }
 
     public void testExtractRotatedGateAndDuplicateLabels() throws Exception {
@@ -924,7 +963,7 @@ public class SidecarTest extends TestCase {
         File file = new File(Files.createTempDirectory("route").toFile(), "Parent.dig");
         Files.copy(source.toPath(), file.toPath());
         DocumentSession doc = new DocumentSession(1, file);
-        new ExtractSubcircuit(doc, new ItemSelection(new int[]{index}, new int[0])).create("Logic");
+        new ExtractSubcircuit(doc, new ItemSelection(new int[]{index}, new int[0])).create("Logic", "extract");
         return doc.getCircuit();
     }
 
