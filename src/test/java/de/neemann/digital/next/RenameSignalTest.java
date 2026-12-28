@@ -8,6 +8,7 @@ package de.neemann.digital.next;
 import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import junit.framework.TestCase;
@@ -183,15 +184,30 @@ public class RenameSignalTest extends TestCase {
         assertEquals("~B Y\n0 1", rename("A Y\n0 1", "A", "~B"));
         assertNull(rename("A Y\n0 1", "A", "Y"));
         assertNull("a pin number", rename("A Y\n0 1", "A", "/1"));
-        assertEquals("not used", "X Y\ndeclare X = Q;\n0 1", new TestNames("X Y\ndeclare X = Q;\n0 1", "X", "Z").rename());
-        assertFalse(new TestNames("", "A", "B").isUsed());
-        assertFalse(new TestNames("# A", "A", "B").isUsed());
+        assertEquals("a number stays a number", "A Y1\n(1&1) (n+1)", rename("A 1\n(1&1) (n+1)", "1", "Y1"));
+        assertNull("two signals with one name", rename("A A_out B_out\n0 1 1", "A", "B"));
+        assertEquals("not used", "X Y\ndeclare X = Q;\n0 1", new TestNames("X Y\ndeclare X = Q;\n0 1", "X", "Z", false).rename());
+        assertFalse(new TestNames("", "A", "B", false).isUsed());
+        assertFalse(new TestNames("# A", "A", "B", false).isUsed());
     }
 
     private static String rename(String text, String oldName, String newName) {
-        TestNames names = new TestNames(text, oldName, newName);
+        TestNames names = new TestNames(text, oldName, newName, true);
         assertTrue(names.isUsed());
         return names.isPossible() ? names.rename() : null;
+    }
+
+    /** Only an input that can be high impedance has the second name A_out. Another output with this name keeps it. */
+    public void testOutName() throws Exception {
+        String data = "A A_out\n0 0";
+        for (boolean twoWay : new boolean[]{false, true}) {
+            String in = twoWay
+                    ? label("In", 0, 0, "A").replace("</elementAttributes>", "<entry><string>isHighZ</string><boolean>true</boolean></entry></elementAttributes>")
+                    : label("In", 0, 0, "A") + label("Out", 100, 0, "A_out");
+            int doc = open("a.dig", in + test(data), wire(0, 0, 100, 0), "");
+            call("rename.apply", p("docId", doc, "element", 0, "name", "D"));
+            assertTrue(names(doc).toString(), names(doc).contains(twoWay ? "D D_out\n0 0" : "D A_out\n0 0"));
+        }
     }
 
     /** The files that use this circuit are listed, also if they invert the pin. They do not change. */
@@ -208,6 +224,12 @@ public class RenameSignalTest extends TestCase {
         assertEquals(new File(dir, "b.dig").getPath(), files.getJSONObject(0).getString("path"));
         assertFalse(files.getJSONObject(0).getBoolean("inverted"));
         assertTrue(files.getJSONObject(1).getBoolean("inverted"));
+        open("d.dig", own.replace("a.dig", "Tom &amp; Ann&apos;s &quot;a&quot;.dig")
+                .replace("%s", "<entry><string>inverterConfig</string><inverterConfig><string>A</string></inverterConfig></entry>"), "", "");
+        int quoted = open("Tom & Ann's \"a\".dig", label("In", 0, 0, "A"), "", "");
+        JSONArray users = call("rename.files", p("docId", quoted, "element", 0)).getJSONArray("files");
+        assertEquals(1, users.length());
+        assertTrue(users.getJSONObject(0).getBoolean("inverted"));
         assertEquals("only tunnels", 0, call("rename.files", p("docId", doc, "element", 4)).getJSONArray("files").length());
         call("rename.apply", p("docId", doc, "element", 1, "name", "Load"));
         assertEquals(before, Files.readString(new File(dir, "c.dig").toPath()));
@@ -227,6 +249,21 @@ public class RenameSignalTest extends TestCase {
         assertEquals("Load", c.getInputNames()[0].getName());
         c.getAttributes().get(Keys.CUSTOM_SHAPE).checkCompatibility(c);
         call("doc.undo", p("docId", doc));
+        c = sidecar.doc(p("docId", doc)).getCircuit();
+        c.getAttributes().get(Keys.CUSTOM_SHAPE).checkCompatibility(c);
+
+        // A gate with the same name is not in the symbol. The symbol still has to fit.
+        int gate = c.getElements().size();
+        VisualElement and = sidecar.doc(p("docId", doc)).createElement("And", null);
+        and.getElementAttributes().set(Keys.LABEL, "A");
+        and.setPos(new Vector(2000, 2000));
+        sidecar.doc(p("docId", doc)).modify(circuit -> circuit.getElements().add(new VisualElement(and)));
+        call("rename.apply", p("docId", doc, "element", in, "name", "Load"));
+        c = sidecar.doc(p("docId", doc)).getCircuit();
+        assertEquals("A", c.getElements().get(gate).getElementAttributes().getLabel());
+        c.getAttributes().get(Keys.CUSTOM_SHAPE).checkCompatibility(c);
+        // From the gate the pin and its place in the symbol stay.
+        call("rename.apply", p("docId", doc, "element", gate, "name", "G"));
         c = sidecar.doc(p("docId", doc)).getCircuit();
         c.getAttributes().get(Keys.CUSTOM_SHAPE).checkCompatibility(c);
     }

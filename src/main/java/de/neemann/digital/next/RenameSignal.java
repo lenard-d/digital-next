@@ -119,6 +119,11 @@ final class RenameSignal {
         return ve.equalsDescription(In.DESCRIPTION) || ve.equalsDescription(Out.DESCRIPTION) || ve.equalsDescription(Clock.DESCRIPTION);
     }
 
+    /** An input that can be high impedance also reads its net. */
+    private static boolean isTwoWay(VisualElement ve) {
+        return ve.equalsDescription(In.DESCRIPTION) && ve.getPins().get(0).getDirection() == Pin.Direction.both;
+    }
+
     /** Empty if the part has no signal, for example a test case. */
     private static String nameOf(VisualElement ve) {
         if (isTunnel(ve))
@@ -178,18 +183,21 @@ final class RenameSignal {
 
     /** Finds the names outside of the parts. If another part has the same name, they can belong to that part. */
     private void findUses() {
+        // Only pins are in the symbol. A gate with the same name does not matter.
+        symbol = parts.stream().anyMatch(i -> isPin(circuit.getElements().get(i)))
+                && circuit.getElements().stream().filter(ve -> isPin(ve) && nameOf(ve).equals(oldName)).count() == parts.size()
+                && circuit.getAttributes().get(Keys.CUSTOM_SHAPE).hasPin(oldName);
         if (sameNameElsewhere)
             return;
+        boolean twoWay = parts.stream().anyMatch(i -> isTwoWay(circuit.getElements().get(i)));
         // Old files have no order.
         order = circuit.getMeasurementOrdering() != null && circuit.getMeasurementOrdering().contains(oldName);
-        symbol = parts.stream().anyMatch(i -> isPin(circuit.getElements().get(i)))
-                && circuit.getAttributes().get(Keys.CUSTOM_SHAPE).hasPin(oldName);
         for (int i = 0; i < circuit.getElements().size(); i++) {
             VisualElement ve = circuit.getElements().get(i);
             if (!ve.equalsDescription(TestCaseElement.DESCRIPTION))
                 continue;
             String text = ve.getElementAttributes().get(Keys.TESTDATA).getDataString();
-            TestNames names = new TestNames(text, oldName, newName);
+            TestNames names = new TestNames(text, oldName, newName, twoWay);
             if (!names.isUsed())
                 continue;
             String label = ve.getElementAttributes().getLabel();
@@ -252,10 +260,10 @@ final class RenameSignal {
             files.addAll(Arrays.asList(above));
         TreeSet<File> sorted = new TreeSet<>(files);
         sorted.remove(own);
-        String tag = ">" + own.getName().replace("&", "&amp;").replace("<", "&lt;") + "</elementName>";
+        String tag = ">" + own.getName() + "</elementName>";
         for (File f : sorted) {
             try {
-                if (!Files.readString(f.toPath(), StandardCharsets.UTF_8).contains(tag))
+                if (!unescape(Files.readString(f.toPath(), StandardCharsets.UTF_8)).contains(tag))
                     continue;
                 result.put(new JSONObject().put("path", f.getPath()).put("inverted", isInverted(doc, f, own.getName(), name)));
             } catch (IOException e) {
@@ -264,6 +272,10 @@ final class RenameSignal {
             }
         }
         return result;
+    }
+
+    private static String unescape(String xml) {
+        return xml.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
     }
 
     private static void addFile(List<File> files, LibraryNode node) {

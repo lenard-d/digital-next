@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * It reads the text like {@link de.neemann.digital.testing.parser.Tokenizer}.
  */
 final class TestNames {
-    /** Digital adds this to the name of a bidirectional pin to test its output. */
+    /** Digital adds this to the name of a two-way input to test the value of its net. */
     private static final String OUT = "_out";
     private static final Pattern HEADER = Pattern.compile("#[^\n]*|[^ \t\r\n#]+");
     private static final Pattern BODY = Pattern.compile("#[^\n]*|[A-Za-z_][A-Za-z_0-9]*|[0-9][0-9a-fA-FxX:.]*|[^ \t]");
@@ -39,9 +39,12 @@ final class TestNames {
     private final HashSet<String> header = new HashSet<>();
     private final HashSet<String> declared = new HashSet<>();
     private final HashSet<String> variables = new HashSet<>();
+    private final boolean twoWay;
     private boolean usedInBody;
 
-    TestNames(String text, String oldName, String newName) {
+    /** With twoWay, the name with "_out" belongs to this signal too. If not, it is the name of another signal. */
+    TestNames(String text, String oldName, String newName, boolean twoWay) {
+        this.twoWay = twoWay;
         this.text = text;
         this.oldName = oldName;
         this.newName = newName;
@@ -60,7 +63,7 @@ final class TestNames {
 
     /** @return true if the new name is possible in this text */
     boolean isPossible() {
-        if (header.contains(newName) || declared.contains(newName) || !newName.matches("[^/\\s#][^\\s#]*"))
+        if (header.contains(newName) || (twoWay && header.contains(newName + OUT)) || declared.contains(newName) || !newName.matches("[^/\\s#][^\\s#]*"))
             return false;
         if (usedInBody && (!IDENT.matcher(newName).matches() || KEYWORDS.contains(newName) || variables.contains(newName)))
             return false;
@@ -132,13 +135,14 @@ final class TestNames {
             // A signal that the test declares is not the signal of the circuit.
             if (declared.contains(token))
                 continue;
-            if (token.equals(oldName) || token.equals(oldName + OUT))
+            if (token.equals(oldName) || (twoWay && token.equals(oldName + OUT)))
                 places.add(new int[]{m.start(), m.start() + oldName.length()});
         }
     }
 
     private void readBody() {
-        boolean ownName = declared.contains(oldName) || variables.contains(oldName);
+        // In an expression only an identifier is a name. "1" is always the number.
+        boolean ownName = declared.contains(oldName) || variables.contains(oldName) || !IDENT.matcher(oldName).matches();
         boolean statement = false;
         int depth = 0;
         String last = "";
