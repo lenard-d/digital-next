@@ -64,6 +64,8 @@ type Store = {
   /** Tab ids (circuit docIds and machine ids) in the order of the tab bar. */
   tabOrder: number[]
   activeId: number | null
+  /** Tabs that are about to close. They take no new edits and no typed text; see tabEdits.ts. */
+  closingTabs: ReadonlySet<number>
   paletteOpen: boolean
   inspectorOpen: boolean
   panelOpen: boolean
@@ -111,6 +113,7 @@ export const useStore = create<Store>((set) => ({
   machines: [],
   tabOrder: [],
   activeId: null,
+  closingTabs: new Set(),
   paletteOpen: true,
   inspectorOpen: true,
   panelOpen: false,
@@ -182,6 +185,9 @@ export const activeDoc = (): DocState | undefined => {
 export function useActiveDoc(): DocState | undefined {
   return useStore((s) => s.docs.find((d) => d.id === s.activeId))
 }
+
+/** Fields belong to the active tab. */
+export const activeTabCloses = (s: Pick<Store, 'activeId' | 'closingTabs'>): boolean => s.activeId !== null && s.closingTabs.has(s.activeId)
 
 /** Applies a simulation frame to the document. */
 export function applyFrame(f: SimFrame): void {

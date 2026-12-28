@@ -2,13 +2,14 @@ import { allCommands, type CommandId } from '../../shared/commands'
 import {
   applySnapshot, edit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
-  revertToOpened, runTests, save, selectAll, settled, simCall, startSim, stopSim, undo,
+  revertToOpened, runTests, save, selectAll, copiedParts, settled, simCall, startSim, stopSim, undo,
 } from './actions'
 import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
 import { t } from '../../shared/i18n'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
 import { core, dn } from './api'
+import { sendTypedText } from './textDraft'
 import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
@@ -36,6 +37,8 @@ export const menuCommandsDoneCount = (): number => menuCommandsDone
 
 /** Runs a command from the menu, the command palette or a shortcut. */
 export function runCommand(id: CommandId | string, arg?: unknown): void {
+  // Undo and redo in a text field change only the text, so it stays open.
+  if (!((id === 'undo' || id === 'redo') && editingText())) void sendTypedText()
   const st = useStore.getState()
   const d = activeDoc()
   // Context menu items carry an argument after a colon.
@@ -106,8 +109,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       return run(
         (async () => {
           if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-          const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...d.selection })
-          if (r.text) await beginPaste(r.text)
+          const copy = await copiedParts(d)
+          if (copy?.text) await beginPaste(copy.text)
         })(),
       )
     case 'delete': return run(deleteSelection())
@@ -149,10 +152,11 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           title: t('prefixTitle'),
           label: t('prefixLabel'),
           value: '',
-          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] }, d?.selection)),
+          // With the circuit from when the sheet opened, because the part numbers belong to it.
+          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] }, undefined, d)),
         },
       })
-    case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }, d?.selection))
+    case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }))
     case 'removePinNumbers': return void run(edit('edit.removePinNumbers', {}))
     case 'restoreFuses': return void run(edit('edit.restoreFuses', {}))
     case 'pinWizard': return st.set({ pinWizard: 1 })
@@ -298,7 +302,7 @@ export function installShortcuts(): () => void {
       if (d?.view && !d.sim) {
         e.preventDefault()
         const i = Number(e.code.slice(5))
-        run(edit('view.set', { index: i, ...d.view }, d.selection).then(() => toast(t('viewStored', i))))
+        run(edit('view.set', { index: i, ...d.view }).then(() => toast(t('viewStored', i))))
       }
       return
     }

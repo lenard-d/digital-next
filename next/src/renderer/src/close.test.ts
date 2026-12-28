@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { closeAll, closeDoc, edit } from './actions'
+import { accepted, closeAll, closeDoc, edit } from './actions'
 import { core, dn } from './api'
 import { closeMachine, machineEdit } from './fsm/machines'
 import { activeDoc, activeMachine, useStore } from './store'
+import { TextDraft } from './textDraft'
 
-vi.mock('./api', () => ({ core: vi.fn(), dn: { unsavedDialog: vi.fn() } }))
+vi.mock('./api', () => ({ CoreError: class extends Error {}, core: vi.fn(), dn: { unsavedDialog: vi.fn(), refusedTextDialog: vi.fn() } }))
 
-const clean = { file: null, modified: false, canUndo: false, canRedo: false, canRevert: false }
+const clean = { version: 0, numbering: 0, file: null, modified: false, canUndo: false, canRedo: false, canRevert: false }
 let docId = 0
 
 beforeEach(() => {
@@ -105,4 +106,76 @@ it('closes a tab without a question if its only edit failed', async () => {
   await inserting
   expect(dn.unsavedDialog).not.toHaveBeenCalled()
   expect(useStore.getState().docs).toHaveLength(0)
+})
+
+it.each([false, true])('refused text in a field asks when the window closes; close without it: %s', async (closed) => {
+  vi.mocked(dn.refusedTextDialog).mockResolvedValue(closed)
+  circuit.open()
+  const field = new TextDraft('A')
+  field.onSend = () => accepted(edit('doc.setAttrs', {}))
+  const unmount = field.mount()
+  vi.mocked(core).mockRejectedValueOnce(new Error('not a number'))
+  field.type('abc')
+  expect(await closeAll()).toBe(closed)
+  expect(dn.refusedTextDialog).toHaveBeenCalledOnce()
+  expect(dn.unsavedDialog).not.toHaveBeenCalled()
+  expect(field.text).toBe('abc')
+  unmount()
+})
+
+it.each([
+  { name: 'cancel', end: () => vi.mocked(dn.unsavedDialog).mockResolvedValue('cancel') },
+  { name: 'an error', end: () => vi.mocked(dn.unsavedDialog).mockRejectedValue(new Error('no dialog')) },
+])('a field takes no text while its tab closes, and takes it again after $name', async ({ end }) => {
+  end()
+  circuit.open()
+  const field = new TextDraft('A')
+  field.onSend = (text) => accepted(edit('doc.setAttrs', { text }))
+  const unmount = field.mount()
+  field.type('B')
+  const finish = delayEdit()
+  const closing = closeDoc().catch(() => {})
+  field.type('BC')
+  expect(field.text).toBe('B')
+  finish()
+  await closing
+
+  delayEdit()()
+  field.type('BC')
+  expect(await field.send()).toBe(true)
+  expect(core).toHaveBeenLastCalledWith('doc.setAttrs', expect.objectContaining({ text: 'BC' }))
+  unmount()
+})
+
+it('a field of another tab takes text while a tab closes', async () => {
+  circuit.open()
+  const finish = delayEdit()
+  void circuit.insert()
+  const closing = closeDoc()
+  docId++
+  circuit.open()
+  const field = new TextDraft('A')
+  field.type('B')
+  expect(field.text).toBe('B')
+  finish()
+  await closing
+})
+
+it('closing the window asks for a tab whose last edit is answered during an earlier question', async () => {
+  vi.useFakeTimers()
+  circuit.open()
+  useStore.getState().setDoc(docId, (d) => ({ snapshot: { ...d.snapshot, modified: true } }))
+  docId++
+  circuit.open()
+  const finish = delayEdit()
+  void circuit.insert()
+  vi.mocked(dn.unsavedDialog).mockImplementationOnce(async () => {
+    finish()
+    for (let i = 0; i < 10; i++) await null // the answer is shown before the user clicks
+    return 'discard'
+  })
+  const closing = closeAll()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await closing).toBe(false)
+  expect(dn.unsavedDialog).toHaveBeenCalledTimes(2)
 })

@@ -138,13 +138,33 @@ public final class Sidecar {
             Handler h = handlers.get(method);
             if (h == null)
                 throw new IllegalArgumentException("unknown method: " + method);
-            Object result = h.handle(params);
+            Object result = isOutdated(params) ? outdated() : h.handle(params);
             protocol.result(id, result);
         } catch (Throwable e) {
             StringWriter sw = new StringWriter();
             e.printStackTrace(new PrintWriter(sw));
             protocol.error(id, ErrorText.of(e), sw.toString());
         }
+    }
+
+    /**
+     * The interface sends the version that its part indices belong to. If parts were removed or
+     * reordered since, for example by a request that was still waiting, the indices can mean other parts.
+     * Cut also sends the version that it copied, and must not delete anything if the circuit changed since.
+     */
+    private boolean isOutdated(JSONObject p) {
+        DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
+        if (d != null && p.has("copied") && p.getInt("copied") != d.getVersion())
+            return true;
+        boolean namesParts = p.optInt("element", -1) >= 0 || !selection(p).isEmpty();
+        return d != null && namesParts && p.has("version") && p.getInt("version") < d.getNumbering();
+    }
+
+    /**
+     * @return the answer to a request that was refused because its indices are too old
+     */
+    static JSONObject outdated() {
+        return new JSONObject().put("outdated", true);
     }
 
     /**
@@ -229,15 +249,12 @@ public final class Sidecar {
         });
         handlers.put("doc.delete", p -> {
             DocumentSession d = editable(p);
-            // An earlier queued edit can change the indices before Cut reaches us.
-            if (p.has("version") && p.getInt("version") != d.getVersion())
-                return JSONObject.NULL;
             d.deleteSelection(selection(p));
             return snapshot(d);
         });
         handlers.put("doc.copy", p -> {
             DocumentSession d = doc(p);
-            return new JSONObject().put("text", d.copySelection(selection(p)));
+            return new JSONObject().put("text", d.copySelection(selection(p))).put("version", d.getVersion());
         });
         handlers.put("doc.pastePreview", p -> {
             DocumentSession d = doc(p);
@@ -449,6 +466,7 @@ public final class Sidecar {
     JSONObject snapshot(DocumentSession d) {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
+        o.put("numbering", d.getNumbering());
         o.put("version", d.getVersion());
         o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
