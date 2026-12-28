@@ -62,12 +62,11 @@ test('many tabs scroll inside the title bar and ⌥⌘←/→ switch tabs', asyn
   await quit(app)
 })
 
-test('the tab behind an open sheet stays', async () => {
+test('⌘W does not close the tab behind an open sheet', async () => {
   const { app, win } = await launch()
   const tabs = win.locator('.tab')
   await command(app, 'openPath', resolve(__dirname, '../../docs/demo/Mehrheit.dig'))
   await command(app, 'openPath', resolve(__dirname, '../../src/main/dig/combinatorial/HalfSub.dig'))
-  const opened = await activeIndex(win)
   for (const sheet of ['stats', 'compareOpened', 'truthTable']) {
     await clickElement(win, 0)
     if (sheet === 'compareOpened') {
@@ -77,16 +76,14 @@ test('the tab behind an open sheet stays', async () => {
     await command(app, sheet)
     await expect(win.getByRole('dialog')).toBeVisible()
     await win.keyboard.press('ControlOrMeta+w')
-    await command(app, 'nextTab')
+    await command(app, 'closeTab')
     await expect(tabs).toHaveCount(2)
-    expect(await activeIndex(win)).toBe(opened)
     await win.getByRole('dialog').press('Escape')
     await expect(win.getByRole('dialog')).toHaveCount(0)
   }
   // The command palette is no such sheet.
   await command(app, 'commandPalette')
-  await win.keyboard.type('Previous Tab')
-  await win.getByRole('option', { name: /^(Previous Tab|Vorheriger Tab)/ }).first().click()
-  await expect.poll(() => activeIndex(win)).not.toBe(opened)
+  await win.getByRole('option', { name: /^(Close Tab|Tab schließen)/ }).click()
+  await expect(tabs).toHaveCount(1)
   await quit(app)
 })

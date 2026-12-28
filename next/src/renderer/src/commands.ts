@@ -38,9 +38,6 @@ export function runMenuCommand(id: string, arg?: unknown): void {
 }
 export const menuCommandsDoneCount = (): number => menuCommandsDone
 
-/** These commands would change the tab behind an open sheet, and the sheet would stay. */
-const TAB_COMMANDS = new Set(['closeTab', 'nextTab', 'previousTab'])
-
 /** The command palette closes before it runs a command, but it can still be in the document then. */
 const sheetOpen = (): boolean =>
   useStore.getState().commandOpen || document.querySelector('[role="dialog"]:not(.command-palette)') !== null
@@ -55,7 +52,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
   if (id.startsWith('openPath:')) return run(openPath(id.slice(9)))
   if (id.startsWith('help:')) return st.set({ helpFor: id.slice(5) })
   if (id.startsWith('tableExport:')) return void window.dispatchEvent(new CustomEvent('dn-table-export', { detail: id.slice(12) }))
-  if (st.activeId !== null && TAB_COMMANDS.has(id) && sheetOpen()) return
+  // The tab behind an open sheet would close, and the sheet would stay.
+  if (id === 'closeTab' && st.activeId !== null && sheetOpen()) return
   const m = activeMachine()
   if (m && runMachineCommand(id, m)) return
   switch (id) {
