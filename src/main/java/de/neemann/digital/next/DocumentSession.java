@@ -37,9 +37,11 @@ import de.neemann.digital.undo.Modifications;
 import de.neemann.digital.undo.ModifyException;
 import de.neemann.digital.undo.UndoManager;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -56,8 +58,8 @@ public final class DocumentSession {
     private final UndoManager<Circuit> undo;
     private File file;
     private int version;
-    private long loadedStamp;
-    private long loadedSize;
+    /** Content of the file as last loaded or saved; null for a new circuit. */
+    private byte[] knownContent;
     private final ArrayList<File> savedDuringSimulation = new ArrayList<>();
     /** The circuit as it was on disk when it was opened; null for a new circuit. Never modified. */
     private Circuit opened;
@@ -76,14 +78,20 @@ public final class DocumentSession {
         Circuit circuit;
         if (file != null) {
             library.setRootFilePath(file.getParentFile());
-            circuit = Circuit.loadCircuit(file, shapeFactory);
-            loadedStamp = file.lastModified();
-            loadedSize = file.length();
+            circuit = load(file);
             opened = circuit.createDeepCopy();
         } else
             circuit = new Circuit();
         this.file = file;
         undo = new UndoManager<>(circuit);
+    }
+
+    private Circuit load(File source) throws IOException {
+        byte[] content = Files.readAllBytes(source.toPath());
+        Circuit circuit = Circuit.loadCircuit(new ByteArrayInputStream(content), shapeFactory);
+        circuit.setOrigin(source);
+        knownContent = content;
+        return circuit;
     }
 
     /**
@@ -250,9 +258,14 @@ public final class DocumentSession {
      * @throws ModifyException ModifyException
      */
     public void save(File target) throws IOException, ModifyException {
-        SafeFile.write(target, getCircuit()::save);
-        loadedStamp = target.lastModified();
-        loadedSize = target.length();
+        save(target, null);
+    }
+
+    private boolean save(File target, byte[] expected) throws IOException, ModifyException {
+        byte[] written = SafeFile.write(target, getCircuit()::save, expected);
+        if (written == null)
+            return false;
+        knownContent = written;
         undo.applyWithoutHistory(circuit -> circuit.setOrigin(target));
         undo.saved();
         boolean newRoot = library.getRootFilePath() == null || file == null || !target.getParentFile().equals(file.getParentFile());
@@ -261,16 +274,19 @@ public final class DocumentSession {
         if (newRoot)
             library.setRootFilePath(target.getParentFile());
         version++;
+        return true;
     }
 
     /**
-     * True if another program changed, moved or deleted the file since it was loaded or saved.
-     * Auto save does not overwrite such a file.
+     * Saves the circuit to its own file, but not if another program changed or deleted the
+     * file since it was loaded or saved. Auto save uses this.
      *
-     * @return true if the file on disk is not the one this document knows
+     * @return false if nothing was written because of such a change
+     * @throws IOException     IOException
+     * @throws ModifyException ModifyException
      */
-    public boolean changedOnDisk() {
-        return file != null && (!file.exists() || file.lastModified() != loadedStamp || file.length() != loadedSize);
+    public boolean saveIfUnchanged() throws IOException, ModifyException {
+        return save(file, knownContent);
     }
 
     /**
@@ -280,12 +296,10 @@ public final class DocumentSession {
      * @throws IOException IOException
      */
     public boolean reloadIfChanged() throws IOException {
-        if (file == null || !file.exists() || file.lastModified() == loadedStamp || undo.isModified())
+        if (file == null || !file.exists() || undo.isModified() || SafeFile.hasContent(file, knownContent))
             return false;
         library.invalidateElement(file);
-        Circuit c = Circuit.loadCircuit(file, shapeFactory);
-        loadedStamp = file.lastModified();
-        loadedSize = file.length();
+        Circuit c = load(file);
         opened = c.createDeepCopy();
         undo.setInitial(c);
         version++;
