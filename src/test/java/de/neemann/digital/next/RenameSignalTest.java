@@ -162,6 +162,7 @@ public class RenameSignalTest extends TestCase {
         assertTrue(send("rename.apply", p("docId", doc, "element", 0, "name", "D", "join", true)).has("error"));
         assertEquals("empty", call("rename.plan", p("docId", doc, "element", 0, "name", " ")).getString("error"));
         assertEquals("test", call("rename.plan", p("docId", doc, "element", 0, "name", "Load 1")).getString("error"));
+        assertFalse("the same name is no step", call("rename.apply", p("docId", doc, "element", 0, "name", "A")).getBoolean("canUndo"));
         assertEquals(before, names(doc));
 
         call("rename.apply", p("docId", doc, "element", 0, "name", "B", "join", true));

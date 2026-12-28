@@ -4,6 +4,8 @@ import { edit, openPath, run } from '../actions'
 import { core } from '../api'
 import { activeDoc, toast, useStore } from '../store'
 import { t } from '../../../shared/i18n'
+import type { Snapshot } from '../protocol'
+import { onlySaved } from '../sameCircuit'
 import './rename.css'
 
 /** What a new name would change. The core makes it for each name that the user types. */
@@ -22,7 +24,7 @@ type Plan = {
   errorAt?: string
 }
 type UsedIn = { path: string; inverted: boolean }
-type Target = { docId: number; version: number; element: number; plan: Plan }
+type Target = { docId: number; snapshot: Snapshot; element: number; plan: Plan }
 
 const useRename = create<{ target: Target | null }>(() => ({ target: null }))
 
@@ -38,15 +40,15 @@ export async function openRename(): Promise<void> {
   const plan = await getPlan(d.id, elements[0], '')
   if (!plan.old) return toast(t('renameNoName'))
   const now = activeDoc()
-  if (now?.id !== d.id || now.snapshot.version !== d.snapshot.version || now.sim) return
-  useRename.setState({ target: { docId: d.id, version: d.snapshot.version, element: elements[0], plan: { ...plan, error: undefined } } })
+  if (now?.id !== d.id || !onlySaved(d.snapshot, now.snapshot) || now.sim) return
+  useRename.setState({ target: { docId: d.id, snapshot: d.snapshot, element: elements[0], plan: { ...plan, error: undefined } } })
 }
 
 export function RenameSheet(): React.JSX.Element | null {
   const target = useRename((s) => s.target)
   const valid = useStore((s) => {
     const d = s.docs.find((x) => x.id === target?.docId)
-    return !!d && s.activeId === d.id && d.snapshot.version === target?.version && !d.sim
+    return !!d && !!target && s.activeId === d.id && onlySaved(target.snapshot, d.snapshot) && !d.sim
   })
   useEffect(() => {
     if (target && !valid) useRename.setState({ target: null })

@@ -90,6 +90,8 @@ final class RenameSignal {
             RenameSignal r = new RenameSignal(d, p.getInt("element"), p.getString("name"));
             if (r.oldName.isEmpty() || r.error != null || (r.joins && !p.optBoolean("join")))
                 throw new IllegalStateException("The signal can not get this name.");
+            if (r.newName.equals(r.oldName))
+                return sidecar.snapshot(d);
             d.modify(r.createModification(p.optString("label", "rename")));
             return sidecar.snapshot(d);
         });
