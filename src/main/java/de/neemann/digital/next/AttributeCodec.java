@@ -27,6 +27,8 @@ import java.io.File;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Converts element attributes to JSON and back.
@@ -36,6 +38,8 @@ import java.util.Locale;
 public final class AttributeCodec {
     private static final String TYPE = "type";
     private static final String VALUE = "value";
+    /** The whole numbers that {@link Bits#decode(String)} reads. */
+    private static final Pattern NUMBER = Pattern.compile("0+[xX](?<hex>[0-9a-fA-F]+)|0+[bB](?<bin>[01]+)|0+(?<oct>[0-7]+)|(?<dec>-?[1-9][0-9]*)");
 
     private AttributeCodec() {
     }
@@ -225,8 +229,10 @@ public final class AttributeCodec {
             return decodeLong(json.toString());
         if (old instanceof String)
             return json.toString();
-        if (old instanceof InValue)
+        if (old instanceof InValue) {
+            checkSize(json.toString().trim());
             return new InValue(json.toString());
+        }
         if (old instanceof Color)
             return parseColor(json.toString());
         if (old instanceof File)
@@ -271,14 +277,29 @@ public final class AttributeCodec {
      * An unsigned value from 2^63 gives the same bits as its negative counterpart.
      */
     private static long decodeLong(String text) throws Bits.NumberFormatException {
-        String s = text.trim();
-        // Bits.decode drops the upper bits of a number that is too large.
-        if (s.matches("-?[1-9][0-9]*")) {
-            BigInteger value = new BigInteger(s);
-            if (value.bitLength() > (value.signum() < 0 ? 63 : 64))
-                throw new IllegalArgumentException(Lang.get("err_invalidNumberFormat_N_N", s, s.length()));
-        }
-        return Bits.decode(s, true);
+        checkSize(text.trim());
+        return Bits.decode(text, true);
+    }
+
+    /**
+     * Refuses a number that needs more than 64 bits, because Bits.decode drops its upper bits.
+     * Other text is left to Bits.decode.
+     */
+    private static void checkSize(String s) {
+        Matcher m = NUMBER.matcher(s);
+        if (!m.matches())
+            return;
+        BigInteger value;
+        if (m.group("hex") != null)
+            value = new BigInteger(m.group("hex"), 16);
+        else if (m.group("bin") != null)
+            value = new BigInteger(m.group("bin"), 2);
+        else if (m.group("oct") != null)
+            value = new BigInteger(m.group("oct"), 8);
+        else
+            value = new BigInteger(m.group("dec"));
+        if (value.bitLength() > (value.signum() < 0 ? 63 : 64))
+            throw new IllegalArgumentException(Lang.get("err_invalidNumberFormat_N_N", s, s.length()));
     }
 
     private static String hex(Color c) {
