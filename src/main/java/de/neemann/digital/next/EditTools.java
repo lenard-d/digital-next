@@ -138,22 +138,7 @@ public final class EditTools {
         });
         handlers.put("export.zip", p -> {
             DocumentSession d = sidecar.doc(p);
-            new ExportZipAction(null) {
-                @Override
-                protected void copyCircuit(java.io.InputStream in, java.io.OutputStream out) throws java.io.IOException {
-                    byte[] bytes = in.readAllBytes();
-                    Circuit circuit = Circuit.loadCircuit(new java.io.ByteArrayInputStream(bytes), d.getShapeFactory());
-                    JSONArray notes = CircuitNotes.read(circuit);
-                    if (notes != null && notes.length() == 0) {
-                        out.write(bytes);
-                        return;
-                    }
-                    CircuitNotes.remove(circuit);
-                    java.io.ByteArrayOutputStream clean = new java.io.ByteArrayOutputStream();
-                    circuit.save(clean);
-                    clean.writeTo(out);
-                }
-            }.export(new java.io.File(p.getString("path")), d.getCircuit(), d.getLibrary());
+            new ExportZipAction(null).export(new java.io.File(p.getString("path")), d.getCircuit(), d.getLibrary());
             return null;
         });
         handlers.put("test.folder", p -> {

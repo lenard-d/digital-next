@@ -10,6 +10,7 @@ import { dn, core } from './api'
 import type { SimError, SimFrame, Snapshot } from './protocol'
 import { Welcome } from './shell/Welcome'
 import { BottomPanel } from './panels/BottomPanel'
+import { blockedByNote } from './notes/NoteEditor'
 import { CommandPalette } from './shell/CommandPalette'
 import { AnalysisView } from './analysis/AnalysisView'
 import { ShortcutsSheet } from './shell/ShortcutsSheet'
@@ -52,7 +53,7 @@ export function App(): React.JSX.Element {
         }
       }),
       dn.onCloseRequest(() => {
-        if (document.querySelector('dialog.note-editor[open]')) void dn.closeCancelled()
+        if (blockedByNote()) void dn.closeCancelled()
         else run(closeWindow())
       }),
       installShortcuts(),

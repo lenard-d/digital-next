@@ -21,6 +21,12 @@ test('notes move independently of their arrow and leave the circuit alone', asyn
     await expect(add).toBeEnabled()
     await add.press('Enter')
     await editor.getByRole('textbox').fill('Enable signal')
+    const blocked = editor.getByRole('alert').filter({ hasText: /Apply or cancel the note first|Erst die Notiz/ })
+    await expect(blocked).toHaveCount(0)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await expect(blocked).toBeVisible()
+    await expect(editor.getByRole('textbox')).toHaveValue('Enable signal')
+    await win.screenshot({ path: 'test-results/notes-blocked.png' })
     for (const id of ['simStart', 'presentation', 'nextTab', 'closeTab']) {
       await command(app, id)
       await expect(editor.getByRole('textbox')).toHaveValue('Enable signal')

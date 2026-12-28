@@ -8,11 +8,20 @@ type Props = {
   close: () => void; apply: (note: Note) => void; copy: (note: Note) => void; remove?: () => void
 }
 
+/** True while a note is edited. The editor then says why a menu command, closing or opening a file does nothing. */
+export function blockedByNote(): boolean {
+  const editor = document.querySelector('dialog.note-editor[open]')
+  editor?.dispatchEvent(new Event('blocked'))
+  return !!editor
+}
+
 export function NoteEditor({ initial, target, busy, failure, close, apply, copy, remove }: Props): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const [note, setNote] = useState(initial)
+  const [blocked, setBlocked] = useState(false)
   useEffect(() => {
     const el = dialog.current!
+    el.addEventListener('blocked', () => setBlocked(true))
     el.showModal()
     el.querySelector('textarea')?.focus()
     return () => el.close()
@@ -44,6 +53,7 @@ export function NoteEditor({ initial, target, busy, failure, close, apply, copy,
           onChange={(e) => setNote({ ...note, arrow: e.target.checked ? target : undefined })} /> {t('noteArrow')}</label>
         {note.arrow && position(note.arrow, true)}
         <p>{t('notesHelp')}</p>
+        {blocked && <div role="alert">{t('noteBlocks')}</div>}
         {failure && <div role="alert">{failure}</div>}
         <div className="sheet-actions">
           {remove && <button type="button" disabled={busy} onClick={remove}>{t('delete')}</button>}

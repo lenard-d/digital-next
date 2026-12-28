@@ -674,7 +674,7 @@ public class SidecarTest extends TestCase {
         call("export.zip", p("docId", doc, "path", zip.getPath()));
         try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) {
             String xml = new String(z.getInputStream(z.getEntry(copy.getName())).readAllBytes(), StandardCharsets.UTF_8);
-            assertFalse(xml.contains("DigitalNextNotes"));
+            assertTrue(xml.contains("DigitalNextNotes"));
         }
         call("doc.notes", p("docId", doc, "notes", new JSONArray(), "before", items));
         call("doc.save", p("docId", doc, "path", copy.getPath()));

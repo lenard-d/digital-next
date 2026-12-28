@@ -61,10 +61,6 @@ final class CircuitNotes {
         }
     }
 
-    static void remove(Circuit circuit) {
-        circuit.getAttributes().set(NOTES, "");
-    }
-
     private static JSONArray validate(JSONArray notes) throws IOException {
         for (int i = 0; i < notes.length(); i++) {
             JSONObject note = notes.getJSONObject(i);
