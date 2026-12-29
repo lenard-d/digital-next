@@ -36,6 +36,8 @@ export type SimState = {
 export type DocState = {
   id: number
   snapshot: Snapshot
+  /** Folder whose circuits a circuit without a file can use, with the separator at its end. */
+  folder?: string
   selection: Selection
   view: View | null
   sim: SimState | null

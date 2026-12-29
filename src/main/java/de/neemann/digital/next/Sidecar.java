@@ -160,7 +160,7 @@ public final class Sidecar {
                 .put("ieee", Settings.getInstance().get(Keys.SETTINGS_IEEE_SHAPES))
                 .put("java", System.getProperty("java.version")));
 
-        handlers.put("doc.new", p -> openDoc(null));
+        handlers.put("doc.new", this::newDoc);
         handlers.put("doc.open", p -> openDoc(new File(p.getString("path"))));
         handlers.put("doc.close", p -> {
             int id = p.getInt(DOC_ID);
@@ -372,6 +372,16 @@ public final class Sidecar {
         docs.put(id, d);
         renderers.put(id, new SnapshotRenderer());
         return snapshot(d);
+    }
+
+    /**
+     * A new circuit has no file, but it can use the circuits of a folder.
+     */
+    private JSONObject newDoc(JSONObject p) throws IOException {
+        JSONObject s = openDoc(null);
+        if (p.has("folder"))
+            doc(s).getLibrary().setRootFilePath(new File(p.getString("folder")));
+        return s;
     }
 
     DocumentSession doc(JSONObject p) {

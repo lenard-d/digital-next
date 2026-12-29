@@ -12,6 +12,9 @@ function useDraft<T>(value: T): [T, (v: T) => void, boolean] {
   return [draft, setDraft, draft !== value]
 }
 
+/** Shows the form of test data while the field is empty: the signal names, then one row per step. */
+const TEST_EXAMPLE = 'A B  Y\n0 0  0\n0 1  0\n1 0  0\n1 1  1'
+
 export function AttrEditor({ id, a, onChange }: Props): React.JSX.Element {
   switch (a.type) {
     case 'bool':
@@ -127,6 +130,7 @@ function AreaEditor({ id, a, onChange, rows, code }: Props & { rows: number; cod
     <textarea
       id={id}
       className={code ? 'code' : undefined}
+      placeholder={code ? TEST_EXAMPLE : undefined}
       rows={rows}
       value={draft}
       spellCheck={false}
