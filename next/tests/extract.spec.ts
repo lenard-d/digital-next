@@ -34,7 +34,7 @@ test('extract four gates, undo in one step and keep the new file', async () => {
   }
 })
 
-test('extract a processor multiplexer and refuse a splitter on a shared bus', async () => {
+test('extract a multiplexer and ROM reader but keep the bus driver in the processor', async () => {
   const folder = mkdtempSync(resolve(tmpdir(), 'dn-processor-'))
   cpSync(resolve(__dirname, '../../src/main/dig/processor'), folder, { recursive: true })
   const { app, win } = await launch()
@@ -52,9 +52,17 @@ test('extract a processor multiplexer and refuse a splitter on a shared bus', as
 
     await clickElement(win, 10)
     await command(app, 'extract')
+    await input.fill('Instruction')
+    await input.press('Enter')
+    await expect.poll(() => elementIndex(win, 'Instruction.dig')).toBeGreaterThanOrEqual(0)
+    expect(readFileSync(resolve(folder, 'Instruction.dig'), 'utf8')).toContain('Splitter')
+    await command(app, 'undo')
+
+    await clickElement(win, 8)
+    await command(app, 'extract')
     await input.fill('Bus')
     await input.press('Enter')
-    await expect(win.getByText(/tri-state|Tri-State/i)).toBeVisible()
+    await expect(win.getByText(/Driver.*shared bus|Treiber.*gemeinsamen Bus/)).toBeVisible()
     expect(existsSync(resolve(folder, 'Bus.dig'))).toBe(false)
   } finally {
     await quit(app)
@@ -179,7 +187,7 @@ test('extract a register bank and keep program memory in the processor', async (
     await command(app, 'extract')
     await input.fill('Program')
     await input.press('Enter')
-    await expect(win.getByText(/The program uses|Das Programm nutzt/)).toBeVisible()
+    await expect(win.getByText(/Program memory ROM|Programmspeicher ROM/)).toBeVisible()
     expect(existsSync(resolve(folder, 'Program.dig'))).toBe(false)
   } finally {
     await quit(app)

@@ -38,6 +38,12 @@ public class StatefulExtractionTest extends TestCase {
         compare(copy("src/main/dig/processor", "Processor.dig"), 1);
     }
 
+    public void testInstructionFromROM() throws Exception {
+        // The output of a ROM is a tri-state output. Reading it is safe.
+        compare(copy("src/main/dig/processor", "Processor.dig"), 10);
+        compare(copy("src/main/dig/processor", "Processor.dig"), 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 17);
+    }
+
     public void testLibraryCPU() throws Exception {
         compare(copy("src/main/dig/74xx", "CrazySmallCPU.dig"), 4, 5);
     }
@@ -69,10 +75,11 @@ public class StatefulExtractionTest extends TestCase {
     public void testFixedRolesStayInParent() throws Exception {
         DocumentSession doc = new DocumentSession(1, copy("src/main/dig/processor", "Processor.dig"));
         refused(doc, 59, "extractProgram");
-        refused(doc, 13, "extractProgram");
+        refused(doc, 13, "extractCounter:PC.dig");
+        refused(doc, 8, "extractBus:" + doc.getLibrary().getElementType("Driver").getTranslatedName());
         refused(doc, 16, "extractRam");
         doc.getCircuit().getElements().get(1).getElementAttributes().set(Keys.VALUE_IS_PROBE, true);
-        refused(doc, 1, "extractProbe");
+        refused(doc, 1, "extractProbe:Register.dig");
     }
 
     private void refused(DocumentSession doc, int index, String reason) throws Exception {

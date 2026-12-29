@@ -16,7 +16,8 @@ the parts it kept, including inputs, outputs and tests. Existing labels can stil
 tunnels. The editor uses direct wires where it can verify the connections.
 
 Keep program memory, program counters, registers marked as probes and shared-bus RAM outside the
-selection. A nested block can read a shared bus if all its connections to that bus are inputs.
+selection. Parts can read a tri-state output, such as a ROM instruction, when all selected contacts on that
+wire are inputs. A nested block can also read a shared bus under the same condition.
 The editor refuses to move a bidirectional connection or a driver of a shared bus across the boundary.
 
 ## Layout
