@@ -20,6 +20,7 @@ import { applyUiSettings } from './shell/uiSettings'
 import { StatsSheet } from './shell/StatsSheet'
 import { OrderSheet } from './shell/OrderSheet'
 import { PromptSheet } from './shell/PromptSheet'
+import { keepTextUndoInSheet } from './shell/textUndo'
 import { MemorySheet } from './shell/MemorySheet'
 import { FolderTestsSheet } from './shell/FolderTestsSheet'
 import { UpdateNotice } from './shell/UpdateNotice'
@@ -59,6 +60,7 @@ export function App(): React.JSX.Element {
         )
       }),
       installShortcuts(),
+      keepTextUndoInSheet(),
       dn.onSettingsChanged(() => {
         void applyUiSettings()
         const d = activeDoc()
