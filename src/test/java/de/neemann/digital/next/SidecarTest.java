@@ -935,6 +935,12 @@ public class SidecarTest extends TestCase {
         JSONArray rows = call("analyse.run", target).getJSONArray("rows");
         JSONObject after = call("doc.extract", extraction(saved, "Vote", 2));
         assertTrue(after.getBoolean("addedTunnels"));
+        JSONArray elements = after.getJSONArray("elements");
+        int tunnels = 0;
+        for (int i = 0; i < elements.length(); i++)
+            if ("Tunnel".equals(elements.getJSONObject(i).getString("name")))
+                tunnels++;
+        assertEquals(2, tunnels);
         assertTrue(rows.similar(call("analyse.run", target).getJSONArray("rows")));
     }
 

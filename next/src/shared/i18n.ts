@@ -62,16 +62,21 @@ const de = {
   extractSave: 'Speichere zuerst die Schaltung.',
   extractExample: 'Sichere zuerst eine eigene Kopie.',
   extractUndo: 'Unterschaltung {0} erstellen',
-  extractSelect: 'Wähle Gatter oder Splitter aus.',
+  extractSelect: 'Wähle Logik, Register, Flipflops, Block-RAM oder Unterschaltungen aus.',
+  extractRam: 'Lass {0} in der Hauptschaltung. Du kannst nur Block-RAM mit getrennten Datenleitungen verschieben.',
+  extractProgram: 'Der Programmspeicher {0} muss in der Hauptschaltung bleiben.',
+  extractCounter: 'Der Befehlszähler {0} muss in der Hauptschaltung bleiben.',
+  extractProbe: 'Lass {0} in der Hauptschaltung oder schalte die Messung aus.',
+  extractPassThrough: '{0} verbindet zwei Leitungen direkt. Nimm das Bauteil aus der Auswahl.',
   extractDisconnected: 'Die Auswahl hat keine Verbindung zu anderen Teilen.',
   extractLocked: 'Entsperre zuerst die Schaltung.',
   extractGeneric: 'Eine generische Schaltung lässt sich hier nicht aufteilen.',
   extractUnsupported: 'Entferne {0} aus der Auswahl. Dieses Bauteil kann nicht in die Unterschaltung.',
   extractNotes: 'Die Notizen sind nicht lesbar. Prüfe sie zuerst.',
   extractArrows: 'Entferne zuerst die Notizpfeile. Ihre Ziele könnten sich verschieben.',
-  extractBus: 'Eine ausgewählte Leitung ist bidirektional oder hat einen Tri-State-Ausgang. Lass die angeschlossenen Teile außerhalb.',
-  extractDrivers: 'Mehrere Ausgänge treiben dieselbe Leitung. Wähle andere Teile aus.',
-  extractNoDriver: 'Eine Leitung hat keinen Ausgang. Verbinde sie zuerst.',
+  extractBus: '{0} hängt an einem gemeinsamen Bus. Nimm das Bauteil aus der Auswahl.',
+  extractDrivers: 'Mehrere Ausgänge treiben dieselbe Leitung an {0}. Nimm das Bauteil aus der Auswahl.',
+  extractNoDriver: 'Eine Leitung an {0} hat keinen Ausgang. Verbinde sie zuerst.',
   extractInvalid: 'Nutze bis zu 64 Buchstaben, Ziffern, Leerzeichen, Unterstriche oder Bindestriche. Lass .dig weg.',
   extractExists: '{0} ist schon vorhanden. Wähle einen anderen Namen.',
   extractWrite: 'Die Datei lässt sich in diesem Ordner nicht erstellen. Prüfe die Schreibrechte und den freien Speicher.',
@@ -444,16 +449,21 @@ const en: Record<StringKey, string> = {
   extractSave: 'Save the circuit first.',
   extractExample: 'Save your own copy first.',
   extractUndo: 'Create subcircuit {0}',
-  extractSelect: 'Select gates or splitters.',
+  extractSelect: 'Select logic, registers, flip-flops, block RAM or subcircuits.',
+  extractRam: 'Keep {0} in the parent. Only block RAM with separate data pins can move.',
+  extractProgram: 'Program memory {0} must stay in the parent.',
+  extractCounter: 'The program counter {0} must stay in the parent.',
+  extractProbe: 'Keep {0} in the parent or turn off measurement.',
+  extractPassThrough: '{0} directly joins two wires. Deselect it.',
   extractDisconnected: 'The selection has no connections to other parts.',
   extractLocked: 'Unlock the circuit first.',
   extractGeneric: 'You cannot split a generic circuit.',
   extractUnsupported: 'Deselect {0}. This part cannot move into the subcircuit.',
   extractNotes: 'Cannot read the notes. Check them first.',
   extractArrows: 'Remove the note arrows first. Their targets could move.',
-  extractBus: 'A connected wire is bidirectional or has a tri-state output. Deselect the parts on that wire.',
-  extractDrivers: 'Several outputs drive the same wire. Select other parts.',
-  extractNoDriver: 'A wire has no driver. Connect it to an output first.',
+  extractBus: '{0} is connected to a shared bus. Deselect it.',
+  extractDrivers: 'Several outputs drive the same wire at {0}. Deselect it.',
+  extractNoDriver: 'A wire at {0} has no driver. Connect it to an output first.',
   extractInvalid: 'Use up to 64 letters, digits, spaces, underscores or hyphens. Omit .dig.',
   extractExists: '{0} already exists. Choose a different name.',
   extractWrite: 'Cannot create the file in this folder. Check write permissions and free space.',
@@ -782,8 +792,8 @@ export function t(key: StringKey, ...args: (string | number)[]): string {
 
 /** Extraction errors contain a stable message key and optionally a part or file name. */
 export function extractionError(message: string): string {
-  const [key, name] = message.split(':', 2)
-  return isExtractionKey(key) ? t(key, name ?? '') : t('extractFailed')
+  const [key, ...name] = message.split(':')
+  return isExtractionKey(key) ? t(key, name.join(':')) : t('extractFailed')
 }
 
 function isExtractionKey(key: string): key is StringKey {

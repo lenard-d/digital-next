@@ -5,8 +5,12 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.element.Element;
+import de.neemann.digital.core.element.ElementAttributes;
 import de.neemann.digital.core.element.ElementTypeDescription;
 import de.neemann.digital.core.element.Keys;
+import de.neemann.digital.core.memory.ProgramCounter;
+import de.neemann.digital.core.memory.ProgramMemory;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.Pin;
 import de.neemann.digital.draw.elements.VisualElement;
@@ -16,12 +20,14 @@ import de.neemann.digital.draw.elements.Wire;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.library.ElementNotFoundException;
+import de.neemann.digital.draw.library.ElementTypeDescriptionCustom;
 import de.neemann.digital.draw.model.ModelCreator;
 import de.neemann.digital.draw.model.ModelEntry;
 import de.neemann.digital.draw.model.Net;
 import de.neemann.digital.draw.model.NetList;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.undo.Modification;
+import de.neemann.digital.lang.Lang;
 import org.json.JSONArray;
 
 import java.io.ByteArrayOutputStream;
@@ -44,13 +50,17 @@ import java.util.Set;
 
 /** Plan both circuits on copies. Only the final parent replacement belongs to undo. */
 final class ExtractSubcircuit {
-    private static final List<String> LOGIC = Arrays.asList("And", "NAnd", "Or", "NOr", "XOr", "XNOr",
-            "Not", "Splitter", "Multiplexer", "Demultiplexer", "Const", "Ground", "VDD");
+    private static final List<String> SUPPORTED = Arrays.asList("And", "NAnd", "Or", "NOr", "XOr", "XNOr",
+            "Not", "Splitter", "Multiplexer", "Demultiplexer", "Const", "Ground", "VDD",
+            "Register", "RegisterFile", "BlockRAMDualPort", "Counter", "CounterPreset",
+            "D_FF", "D_FF_AS", "JK_FF", "JK_FF_AS", "T_FF", "RS_FF");
     private static final Comparator<Vector> ORDER = Comparator.comparingInt((Vector v) -> v.y).thenComparingInt(v -> v.x);
     private final DocumentSession doc;
     private final Circuit outer;
     private final Circuit inner = new Circuit();
     private final Map<Pin, VisualElement> owners = new IdentityHashMap<>();
+    private final Set<Pin> movingPins = new HashSet<>();
+    private final Set<VisualElement> nested = new HashSet<>();
     private final List<Port> ports = new ArrayList<>();
     private final SubcircuitWiring outside;
     private final SubcircuitWiring inside;
@@ -100,7 +110,7 @@ final class ExtractSubcircuit {
         return file;
     }
 
-    private void checkParts() throws IOException {
+    private void checkParts() throws IOException, ElementNotFoundException {
         if (outer.getAttributes().get(Keys.LOCKED_MODE))
             throw new IOException("extractLocked");
         if (outer.getAttributes().get(Keys.IS_GENERIC))
@@ -114,8 +124,23 @@ final class ExtractSubcircuit {
             if (Arrays.asList("In", "Out", "Clock", "Text", "Testcase", "Tunnel").contains(name)) {
                 selected.remove(part);
                 kept.add(part);
-            } else if (!LOGIC.contains(name))
-                throw new IOException("extractUnsupported:" + name);
+                continue;
+            }
+            ElementAttributes attributes = part.getElementAttributes();
+            if (attributes.isProgramMemory())
+                throw refusal("extractProgram", part);
+            if (attributes.get(Keys.IS_PROGRAM_COUNTER))
+                throw refusal("extractCounter", part);
+            if (attributes.get(Keys.VALUE_IS_PROBE))
+                throw refusal("extractProbe", part);
+            if (doc.getLibrary().getElementType(name) instanceof ElementTypeDescriptionCustom)
+                nested.add(part);
+            else if (name.startsWith("RAM"))
+                throw refusal("extractRam", part);
+            else if (name.equals("Driver") || name.equals("DriverInvSel"))
+                throw refusal("extractBus", part);
+            else if (!SUPPORTED.contains(name))
+                throw refusal("extractUnsupported", part);
         }
         if (selected.isEmpty())
             throw new IOException("extractSelect");
@@ -127,15 +152,46 @@ final class ExtractSubcircuit {
                 throw new IOException("extractArrows");
     }
 
+    private IOException refusal(String key, VisualElement part) {
+        String name = part.getElementName();
+        String translated = Lang.getNull("elem_" + name);
+        String label = part.getElementAttributes().getLabel().trim();
+        String title = translated == null ? name : translated;
+        return new IOException(key + ":" + (label.isEmpty() ? title : title + " (" + label + ")"));
+    }
+
+    private IOException refusal(String key, Net net) {
+        VisualElement part = net.getPins().stream().map(owners::get).filter(selected::contains).findFirst().get();
+        return refusal(key, part);
+    }
+
     // ModelCreator flattens subcircuits. Route only the physical pins in this file.
     // Use the flattened model to check the actual signal behind a subcircuit pin.
     private void partition() throws Exception {
         NetList physical = new NetList(outer);
         NetList flat = new NetList(outer);
+        // Flattening replaces custom pins with their internal drivers and readers.
+        // Keep the parent nets before child coordinates enter the same net list.
+        Map<Vector, Net> signals = new HashMap<>();
+        for (VisualElement part : selected)
+            for (Pin pin : part.getPins())
+                signals.put(pin.getPos(), flat.getNetOfPos(pin.getPos()));
         ModelCreator model = new ModelCreator(outer, doc.getLibrary(), false, flat, "", 0, null);
         Map<VisualElement, Pins> pins = new IdentityHashMap<>();
-        for (ModelEntry entry : model)
+        for (ModelEntry entry : model) {
+            VisualElement owner = entry.getContainingVisualElement();
+            if (selected.contains(owner)) {
+                Element element = entry.getElement();
+                if (element instanceof ProgramMemory && ((ProgramMemory) element).isProgramMemory())
+                    throw refusal("extractProgram", owner);
+                if (element instanceof ProgramCounter && ((ProgramCounter) element).isProgramCounter())
+                    throw refusal("extractCounter", owner);
+                entry.getPins().forEach(movingPins::add);
+            }
             pins.put(entry.getVisualElement(), entry.getPins());
+        }
+        Set<Net> active = new HashSet<>();
+        flat.forEach(active::add);
         for (VisualElement part : outer.getElements()) {
             Pins local = pins.containsKey(part) ? pins.get(part) : part.getPins();
             for (Pin pin : local) {
@@ -150,41 +206,38 @@ final class ExtractSubcircuit {
             Pin contact = net.getPins().stream().filter(p -> selected.contains(owners.get(p))).findFirst().orElse(null);
             if (contact == null)
                 outside.keep(net);
-            else
-                partition(net, flat.getNetOfPin(contact));
+            else {
+                Net signal = signals.get(contact.getPos());
+                if (!active.contains(signal))
+                    throw refusal("extractPassThrough", net);
+                partition(net, signal);
+            }
         }
         model.createModel(false).close();
+        for (Port port : ports)
+            if (port.reader != null)
+                port.bits = port.reader.getValue().getBits();
     }
 
     private void partition(Net net, Net signal) throws IOException {
         Port port = new Port(net);
+        port.reader = readOnlyContact(net, signal);
         for (Pin pin : net.getPins()) {
             boolean in = selected.contains(owners.get(pin));
             (in ? port.internal : port.external).add(pin.getPos());
+            if (port.reader != null)
+                continue;
             if (pin.getDirection() == Pin.Direction.both)
-                throw new IOException("extractBus");
+                throw refusal("extractBus", net);
             if (pin.getDirection() == Pin.Direction.output) {
                 if (port.driver != null)
-                    throw new IOException("extractDrivers");
+                    throw refusal("extractDrivers", net);
                 port.driver = pin;
                 port.output = in;
             }
         }
-        if (port.driver == null || signal == null)
-            throw new IOException("extractNoDriver");
-        for (Pin pin : signal.getPins()) {
-            if (pin.getDirection() == Pin.Direction.both || pin.isSwitchPin())
-                throw new IOException("extractBus");
-            if (pin.getDirection() == Pin.Direction.output) {
-                if (port.bits != 0)
-                    throw new IOException("extractDrivers");
-                if (pin.getValue() == null || pin.getValue().isHighZ() || pin.getValue().getDirection() == Pin.Direction.both)
-                    throw new IOException("extractBus");
-                port.bits = pin.getValue().getBits();
-            }
-        }
-        if (port.bits == 0)
-            throw new IOException("extractNoDriver");
+        if (port.reader == null)
+            checkDriver(port, signal);
         List<Wire> lines = net.getWires();
         if (lines != null)
             outer.getWires().removeAll(lines);
@@ -210,6 +263,44 @@ final class ExtractSubcircuit {
             }
             ports.add(port);
         }
+    }
+
+    // A library chip can read a bus whose source looks like an input on the package.
+    // Any part can read a tri-state output, for example the instruction from a ROM.
+    // Only take a read-only tap if flattening proves that every moved contact is a reader.
+    private Pin readOnlyContact(Net net, Net signal) throws IOException {
+        boolean triState = signal.getPins().stream().anyMatch(pin -> pin.getDirection() == Pin.Direction.output
+                && pin.getValue() != null && pin.getValue().isHighZ());
+        for (Pin pin : net.getPins())
+            if (selected.contains(owners.get(pin))
+                    && (!triState && !nested.contains(owners.get(pin)) || pin.getDirection() != Pin.Direction.input))
+                return null;
+        Pin reader = null;
+        for (Pin pin : signal.getPins())
+            if (movingPins.contains(pin)) {
+                if (pin.getDirection() != Pin.Direction.input || pin.isSwitchPin())
+                    throw refusal("extractBus", net);
+                reader = pin;
+            }
+        return reader;
+    }
+
+    private void checkDriver(Port port, Net signal) throws IOException {
+        if (port.driver == null)
+            throw refusal("extractNoDriver", port.net);
+        for (Pin pin : signal.getPins()) {
+            if (pin.getDirection() == Pin.Direction.both || pin.isSwitchPin())
+                throw refusal("extractBus", port.net);
+            if (pin.getDirection() == Pin.Direction.output) {
+                if (port.bits != 0)
+                    throw refusal("extractDrivers", port.net);
+                if (pin.getValue() == null || pin.getValue().isHighZ() || pin.getValue().getDirection() == Pin.Direction.both)
+                    throw refusal("extractBus", port.net);
+                port.bits = pin.getValue().getBits();
+            }
+        }
+        if (port.bits == 0)
+            throw refusal("extractNoDriver", port.net);
     }
 
     void create(String name, String label) throws Exception {
@@ -250,12 +341,12 @@ final class ExtractSubcircuit {
     }
 
     private void layout(File file) throws Exception {
-        ports.sort(Comparator.comparing(p -> p.internal.stream().min(ORDER).get(), ORDER));
+        ports.sort(Comparator.comparing(Port::anchor, ORDER));
         Set<String> used = new HashSet<>();
         Map<String, Port> byName = new HashMap<>();
         int left = selected.stream().mapToInt(e -> e.getMinMax(false).getMin().x).min().getAsInt();
         int right = selected.stream().mapToInt(e -> e.getMinMax(false).getMax().x).max().getAsInt();
-        int top = ports.get(0).internal.stream().min(ORDER).get().y;
+        int top = ports.get(0).anchor().y;
         int inputs = top;
         int outputs = top;
         for (Port port : ports) {
@@ -268,7 +359,7 @@ final class ExtractSubcircuit {
             port.link = baseName;
             for (int i = 2; !names.add(port.link.toLowerCase(Locale.ROOT)); i++)
                 port.link = baseName + "_" + i;
-            int y = Math.max(port.output ? outputs : inputs, port.internal.stream().min(ORDER).get().y);
+            int y = Math.max(port.output ? outputs : inputs, port.anchor().y);
             if (port.output)
                 outputs = y + 40;
             else
@@ -283,19 +374,28 @@ final class ExtractSubcircuit {
         for (Port port : ports)
             inside.connect(port.net, port.end, port.internal);
         if (!inside.valid()) {
-            inside.reset();
-            for (Port port : ports) {
-                inside.link(port.net, port.end, port.internal, port.link, port.output);
-                for (Vector pos : new HashSet<>(port.internal))
-                    inside.tunnel(pos, port.link, !port.output);
-            }
-            tunnels = true;
-            if (!inside.valid())
+            // Keep short, straight connections even if another port needs tunnels.
+            if (!linkInside(true) && !linkInside(false))
                 throw new IOException("extractRoute");
+            tunnels = true;
         }
         new ModelCreator(inner.createDeepCopy(), doc.getLibrary()).createModel(false).close();
 
         addBlock(file, left, top, byName);
+    }
+
+    private boolean linkInside(boolean keepStraight) {
+        inside.reset();
+        for (Port port : ports) {
+            if (keepStraight && port.internal.size() == 1 && port.internal.get(0).y == port.end.y) {
+                inside.connect(port.net, port.end, port.internal);
+                continue;
+            }
+            inside.link(port.net, port.end, port.internal, port.link, port.output);
+            for (Vector pos : new HashSet<>(port.internal))
+                inside.tunnel(pos, port.link, !port.output);
+        }
+        return inside.valid();
     }
 
     // Ask Digital for the real pin positions before the file exists.
@@ -308,17 +408,20 @@ final class ExtractSubcircuit {
             }
         };
         VisualElement block = new VisualElement(file.getName()).setShapeFactory(new ShapeFactory(preview));
-        for (boolean links : new boolean[]{false, true}) {
-            if (!links && ports.stream().anyMatch(port -> !port.net.getLabels().isEmpty()))
-                continue;
-            if (links) {
-                for (Port port : ports) {
-                    if (port.net.getWires() != null)
-                        outer.getWires().addAll(port.net.getWires());
-                    if (port.net.getLabels().isEmpty())
-                        outside.tunnel(port.internal.get(0), port.link, !port.output);
-                }
+        // A pre-existing tunnel only requires a link on its own net.
+        boolean labeled = false;
+        for (Port port : ports)
+            if (!port.net.getLabels().isEmpty()) {
+                labeled = true;
+                restoreWires(port);
             }
+        for (boolean links : new boolean[]{false, true}) {
+            if (links)
+                for (Port port : ports)
+                    if (port.net.getLabels().isEmpty()) {
+                        restoreWires(port);
+                        outside.tunnel(port.internal.get(0), port.link, !port.output);
+                    }
             outside.start();
             for (Vector pos : SubcircuitWiring.positions(outer, new Vector(grid(left), top))) {
                 outside.reset();
@@ -328,7 +431,7 @@ final class ExtractSubcircuit {
                 outer.add(block);
                 for (Pin pin : block.getPins()) {
                     Port port = byName.get(pin.getName());
-                    if (links)
+                    if (links || !port.net.getLabels().isEmpty())
                         linkOutside(port, pin.getPos());
                     else
                         outside.connect(port.net, pin.getPos(), port.external);
@@ -337,12 +440,17 @@ final class ExtractSubcircuit {
                     continue;
                 new ModelCreator(outer.createDeepCopy(), preview).createModel(false).close();
                 block.setShapeFactory(doc.getShapeFactory());
-                tunnels |= links;
+                tunnels |= links || labeled;
                 return;
             }
             outside.reset();
         }
         throw new IOException("extractRoute");
+    }
+
+    private void restoreWires(Port port) {
+        if (port.net.getWires() != null)
+            outer.getWires().addAll(port.net.getWires());
     }
 
     private void linkOutside(Port port, Vector end) {
@@ -363,6 +471,9 @@ final class ExtractSubcircuit {
                     return label;
             }
         }
+        if (port.reader != null)
+            return port.net.getPins().stream().filter(p -> selected.contains(owners.get(p)))
+                    .map(Pin::getName).findFirst().orElse("A");
         String label = owners.get(port.driver).getElementAttributes().getLabel().trim();
         return label.isEmpty() ? (port.output ? "Y" : "A") : label;
     }
@@ -372,10 +483,16 @@ final class ExtractSubcircuit {
         private final List<Vector> internal = new ArrayList<>();
         private final List<Vector> external = new ArrayList<>();
         private Pin driver;
+        private Pin reader;
         private boolean output;
         private int bits;
         private Vector end;
         private String link;
+
+        // Feedback can reach a reader above the output that drives it.
+        private Vector anchor() {
+            return output ? driver.getPos() : Collections.min(internal, ORDER);
+        }
 
         private Port(Net net) {
             this.net = net;
