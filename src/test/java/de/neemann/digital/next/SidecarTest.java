@@ -1450,6 +1450,24 @@ public class SidecarTest extends TestCase {
         file.delete();
     }
 
+    /** Only a new transition goes around a state. The transitions of a file stay where they are. */
+    public void testNewTransitionGoesAroundState() throws Exception {
+        int id = call("fsm.new", p()).getInt("fsmId");
+        for (int x = 0; x <= 600; x += 300)
+            call("fsm.edit", p("fsmId", id, "op", "addState", "x", x, "y", 0));
+        JSONObject f = call("fsm.edit", p("fsmId", id, "op", "addTransition", "from", 2, "to", 0));
+        assertTrue(f.getJSONArray("transitions").getJSONObject(0).getDouble("y") < -80);
+
+        call("fsm.edit", p("fsmId", id, "op", "moveTransition", "index", 0, "x", 300, "y", 0));
+        File file = File.createTempFile("dn-place", ".fsm");
+        call("fsm.save", p("fsmId", id, "path", file.getPath()));
+        int opened = call("fsm.open", p("path", file.getPath())).getInt("fsmId");
+        f = call("fsm.edit", p("fsmId", opened, "op", "addTransition", "from", 0, "to", 1));
+        assertEquals(0, f.getJSONArray("transitions").getJSONObject(0).getDouble("y"), 0.01);
+        assertEquals(0, f.getJSONArray("transitions").getJSONObject(1).getDouble("y"), 0.01);
+        file.delete();
+    }
+
     private static File findAnyWithTests() throws Exception {
         File dir = new File(Resources.getRoot(), "dig/test");
         File[] files = dir.listFiles((d, n) -> n.endsWith(".dig"));
