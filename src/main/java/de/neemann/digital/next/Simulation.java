@@ -82,8 +82,8 @@ public final class Simulation implements StatusInterface {
     /** Delay between GIF pictures, as in Digital's GIF export. */
     private static final int GIF_DELAY_MS = 500;
     private static final int MAX_SCOPE_ROWS = 500;
-    /** Words shown in the memory view; larger memories show their start. */
-    private static final int MAX_MEMORY_WORDS = 65536;
+    /** Limit each refresh to one page, even for a 24-bit address bus. */
+    private static final int MEMORY_PAGE_WORDS = 128;
 
     private final Sidecar sidecar;
     private final DocumentSession doc;
@@ -162,7 +162,7 @@ public final class Simulation implements StatusInterface {
         handlers.put("sim.gifStop", p -> sim(sidecar, p).gifStop());
         handlers.put("sim.mouse", p -> sim(sidecar, p).mouse(p));
         handlers.put("sim.memory", p -> {
-            JSONObject m = sim(sidecar, p).memory(p.getInt("element"));
+            JSONObject m = sim(sidecar, p).memory(p.getInt("element"), p.optInt("offset", 0));
             return m == null ? JSONObject.NULL : m;
         });
         handlers.put("sim.setValue", p -> sim(sidecar, p).setValue(p.getInt("element"), p.getString("value")));
@@ -455,9 +455,10 @@ public final class Simulation implements StatusInterface {
      * Describes the memory of a RAM or ROM element for the memory view
      *
      * @param index the element index
+     * @param offset first word to read
      * @return the JSON object, null if the element has no memory
      */
-    private JSONObject memory(int index) {
+    private JSONObject memory(int index, int offset) {
         VisualElement ve = circuit.getElements().get(index);
         IOState io = ve.getIOState();
         if (io == null || !(io.getElement() instanceof RAMInterface))
@@ -465,12 +466,14 @@ public final class Simulation implements StatusInterface {
         RAMInterface ram = (RAMInterface) io.getElement();
         DataField df = ram.getMemory();
         JSONArray words = new JSONArray();
-        long[] data = df.getData();
-        int size = Math.min(ram.getSize(), MAX_MEMORY_WORDS);
-        for (int i = 0; i < size; i++)
-            words.put(Long.toHexString(i < data.length ? data[i] : 0));
+        if (offset < 0 || offset >= ram.getSize())
+            throw new IllegalArgumentException("Invalid memory address");
+        int end = Math.min(ram.getSize(), offset + MEMORY_PAGE_WORDS);
+        for (int i = offset; i < end; i++)
+            words.put(Long.toHexString(df.getDataWord(i)));
         return new JSONObject().put("element", index).put("label", ram.getLabel()).put("dataBits", ram.getDataBits())
-                .put("addrBits", ram.getAddrBits()).put("size", ram.getSize()).put("words", words);
+                .put("addrBits", ram.getAddrBits()).put("size", ram.getSize())
+                .put("offset", offset).put("pageSize", MEMORY_PAGE_WORDS).put("words", words);
     }
 
     private Object typeKeys(String label, String text) {
@@ -699,7 +702,7 @@ public final class Simulation implements StatusInterface {
             case "click":
                 VisualElement ve = interactiveAt(pos);
                 if (ve != null && ve.getIOState() != null && ve.getIOState().getElement() instanceof RAMInterface) {
-                    result.put("memory", memory(circuit.getElements().indexOf(ve)));
+                    result.put("memory", memory(circuit.getElements().indexOf(ve), 0));
                 } else if (ve != null) {
                     if (isMultiBitInput(ve)) {
                         result.put("editValue", describeInput(ve));

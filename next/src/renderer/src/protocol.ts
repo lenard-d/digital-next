@@ -77,7 +77,7 @@ export type Display =
 
 export type FolderTestFile = { name: string; path: string; status: 'unknown' | 'passed' | 'failed' | 'error'; message: string }
 
-export type Memory = { element: number; label: string; dataBits: number; addrBits: number; size: number; words: string[] }
+export type Memory = { element: number; label: string; dataBits: number; addrBits: number; size: number; offset: number; pageSize: number; words: string[] }
 
 export type SimError = { docId?: number; error: string; errorElements: number[]; errorWires: number[] }
 
