@@ -74,6 +74,9 @@ public class MemoryFilesTest extends TestCase {
         refuse("v2.0 raw\n4294967297*0", "memorySize");
         refuse(":02000000123400", "memoryFormat");
         refuse(":020008001234B0", "memorySize");
+        // Intel HEX without an end record, and two records for the same address
+        refuse(":02000000ABCD86", "memoryFormat");
+        refuse(":02000000ABCD86\n:020000001234B8\n:00000001FF", "memoryFormat");
         assertFalse(doc.getUndo().undoAvailable());
     }
 

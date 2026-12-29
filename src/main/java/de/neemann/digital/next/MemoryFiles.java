@@ -16,10 +16,13 @@ import de.neemann.digital.gui.components.modification.ModifyAttribute;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.BitSet;
 import java.util.Locale;
 
 /** File operations on the stored data of a part. Never accesses a running model. */
@@ -73,6 +76,8 @@ final class MemoryFiles {
         BoundedWords target = new BoundedWords(data, bits, capacity);
         try {
             Importer.read(file, target, Boolean.TRUE.equals(bigEndian));
+            if (file.getName().toLowerCase(Locale.ROOT).endsWith(".hex"))
+                checkEndRecord(file);
         } catch (IOException | IndexOutOfBoundsException | NumberFormatException e) {
             throw new IllegalArgumentException("memoryFormat");
         }
@@ -86,6 +91,18 @@ final class MemoryFiles {
         return data;
     }
 
+    /** An Intel HEX file ends with an end record (type 01). Without it, the file was cut off. */
+    private static void checkEndRecord(File file) throws IOException {
+        String last = "";
+        try (BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.ISO_8859_1)) {
+            String line;
+            while ((line = reader.readLine()) != null)
+                last = line;
+        }
+        if (last.startsWith(":") && !last.startsWith("01", 7))
+            throw new IllegalArgumentException("memoryFormat");
+    }
+
     private static void check(DataField data, int bits, int capacity) {
         if (data.trim() > capacity)
             throw new IllegalArgumentException("memorySize");
@@ -97,6 +114,7 @@ final class MemoryFiles {
     /** Stop expansion at the part boundary, including zero runs and sparse Intel HEX records. */
     private static final class BoundedWords extends DataFieldValueArray {
         private final int capacity;
+        private final BitSet written = new BitSet();
         private boolean byteInput;
 
         private BoundedWords(DataField data, int bits, int capacity) {
@@ -121,6 +139,10 @@ final class MemoryFiles {
             byteInput = true;
             if (address < 0 || address >= capacity * getBytesPerValue())
                 throw new IllegalArgumentException("memorySize");
+            // The importer combines the bits of two bytes with the same address. Both would be lost.
+            if (written.get(address))
+                throw new IllegalArgumentException("memoryFormat");
+            written.set(address);
         }
 
         @Override
