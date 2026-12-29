@@ -134,6 +134,8 @@ export type TestCaseResult = {
 export type TestResults = { cases: TestCaseResult[] }
 
 export type TruthTableResult = {
+  canUndo?: boolean
+  canRedo?: boolean
   inputs: string[]
   outputs: string[]
   rows: string[][]

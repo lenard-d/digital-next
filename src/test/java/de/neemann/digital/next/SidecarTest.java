@@ -307,6 +307,47 @@ public class SidecarTest extends TestCase {
         call("sim.stop", p("docId", doc));
     }
 
+    public void testTableOutputHistory() {
+        int id = call("table.new", p("inputs", 2, "outputs", 2)).getInt("tableId");
+        JSONObject table = p("tableId", id);
+        call("table.set", p("tableId", id, "row", 0, "output", 0, "value", "1"));
+        JSONObject before = call("table.setColumn", p("tableId", id, "output", 1, "value", "x"));
+        JSONObject inverted = call("table.modify", p("tableId", id, "action", "invert"));
+        assertEquals("0", inverted.getJSONArray("rows").getJSONArray(0).getString(2));
+        assertEquals("1", inverted.getJSONArray("rows").getJSONArray(1).getString(2));
+        assertEquals("x", inverted.getJSONArray("rows").getJSONArray(1).getString(3));
+        JSONObject restored = call("table.undo", table);
+        assertTrue(restored.getBoolean("canRedo"));
+        for (String key : Arrays.asList("rows", "kmaps", "expressions"))
+            assertEquals(before.getJSONArray(key).toString(), restored.getJSONArray(key).toString());
+        assertEquals(inverted.getJSONArray("rows").toString(), call("table.redo", table).getJSONArray("rows").toString());
+        for (String action : Arrays.asList("x0", "x1", "x", "0", "1")) {
+            JSONObject result = call("table.modify", p("tableId", id, "action", action));
+            for (int row = 0; row < 4; row++) {
+                JSONArray values = result.getJSONArray("rows").getJSONArray(row);
+                assertEquals(action.substring(action.length() - 1), values.getString(3));
+                assertEquals(action.length() == 1 ? action : row == 0 ? "0" : "1", values.getString(2));
+            }
+            call("table.undo", table);
+        }
+    }
+
+    public void testUndoTableStructure() {
+        int id = call("table.new", p("inputs", 3, "outputs", 1)).getInt("tableId");
+        JSONObject table = p("tableId", id);
+        call("table.addOutput", table);
+        call("table.rename", p("tableId", id, "column", 4, "name", "Carry"));
+        JSONObject before = call("table.set", p("tableId", id, "row", 7, "output", 1, "value", "1"));
+        call("table.removeOutput", p("tableId", id, "output", 1));
+        call("table.removeInput", table);
+        call("table.undo", table);
+        JSONObject restored = call("table.undo", table);
+        assertEquals(before.getJSONArray("rows").toString(), restored.getJSONArray("rows").toString());
+        assertEquals("Carry", restored.getJSONArray("outputs").getString(1));
+        assertFalse(call("table.addInput", table).getBoolean("canRedo"));
+        assertEquals(8, call("table.undo", table).getJSONArray("rows").length());
+    }
+
     public void testTruthTableEditingAndExpressions() {
         JSONObject t = call("table.new", p("inputs", 2, "outputs", 1));
         int id = t.getInt("tableId");

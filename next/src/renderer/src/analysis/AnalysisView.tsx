@@ -4,6 +4,7 @@ import { run } from '../actions'
 import { toast, useStore, type DocState } from '../store'
 import type { KMap, Snapshot, TruthTableResult } from '../protocol'
 import { t } from '../../../shared/i18n'
+import { TableEdits } from './TableEdits'
 import { KMapView } from './KMapView'
 import { CloseIcon } from '../shell/Icon'
 
@@ -56,6 +57,10 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
     run(
       core<Table>(method, { tableId, ...params }).then((r) => {
         setData(r)
+        const { row, out } = cursorRef.current
+        if (row >= r.rows.length || out >= r.outputs.length) {
+          setCursor({ row: Math.max(0, Math.min(row, r.rows.length - 1)), out: Math.max(0, Math.min(out, r.outputs.length - 1)) })
+        }
         setError(null)
       }),
     )
@@ -116,6 +121,7 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
             </button>
           </div>
           <span className="spacer" />
+          {data && <TableEdits canUndo={data.canUndo} canRedo={data.canRedo} call={call} />}
           <button
             type="button"
             onClick={async () => {
