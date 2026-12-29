@@ -154,11 +154,18 @@ export async function save(d: DocState | undefined = activeDoc(), as = false): P
     if (!path.toLowerCase().endsWith('.dig')) path += '.dig'
   }
   const s = await core<Snapshot>('doc.save', { docId: d.id, path })
-  applySnapshot(s)
+  applySaved(s)
   await dn.addRecent(path)
   toast(t('savedTo', fileName(path)))
   if (as) await loadLibrary(d.id)
   return true
+}
+
+/** A save does not change the circuit, so a simulation error and its marks stay. */
+function applySaved(s: Snapshot): void {
+  const error = useStore.getState().docs.find((d) => d.id === s.docId)?.error
+  applySnapshot(s)
+  if (error) useStore.getState().setDoc(s.docId, () => ({ error }))
 }
 
 /**
@@ -169,7 +176,7 @@ export async function writeDoc(d: DocState): Promise<'saved' | 'conflict'> {
   if (!d.snapshot.file) throw new Error(t('untitled'))
   const r = await core<Snapshot | { conflict: true }>('doc.save', { docId: d.id, path: d.snapshot.file, ifUnchanged: true })
   if ('conflict' in r) return 'conflict'
-  applySnapshot(r)
+  applySaved(r)
   return 'saved'
 }
 
