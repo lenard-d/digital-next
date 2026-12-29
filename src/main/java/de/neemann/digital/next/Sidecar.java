@@ -413,7 +413,7 @@ public final class Sidecar {
     /**
      * Saves a document. With "ifUnchanged" (auto save) a file that another program changed
      * or deleted is not overwritten; the result is then {"conflict": true}.
-     * Other open documents get the new version of the file as a subcircuit.
+     * Other open documents that use the file as a subcircuit are rendered again.
      *
      * @param p the parameters: docId, path (optional), ifUnchanged (optional)
      * @return the snapshot or the conflict
@@ -434,10 +434,8 @@ public final class Sidecar {
                 continue;
             if (simulations.containsKey(other.getId()))
                 other.fileSavedLater(target);
-            else {
-                other.fileSaved(target);
+            else if (other.fileSaved(target))
                 protocol.event("doc.changed", snapshot(other));
-            }
         }
         return snapshot(d);
     }

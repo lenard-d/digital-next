@@ -19,6 +19,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Drives the sidecar through its JSON protocol, like the user interface does.
@@ -184,6 +186,60 @@ public class SidecarTest extends TestCase {
         call("doc.save", p("docId", b, "path", new File(dir, "b.dig").getPath()));
         assertFalse(out.toString(StandardCharsets.UTF_8).contains("\"doc.changed\""));
         assertTrue(call("sim.stop", p("docId", a)).has("elements"));
+    }
+
+    /** Only circuits that use the saved file are rendered again, directly or through a subcircuit. */
+    public void testSaveRendersOnlyCircuitsThatUseTheFile() throws Exception {
+        File dir = Files.createTempDirectory("dn-deps").toFile();
+        int child = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", child, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
+        save(child, dir, "child.dig");
+        int parent = parentOf(dir, "child.dig", "parent.dig");
+        int top = parentOf(dir, "parent.dig", "top.dig");
+        int unrelated = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", unrelated, "name", "And", "x", 0, "y", 0));
+        save(unrelated, dir, "unrelated.dig");
+        int missing = parentOf(dir, "later.dig", "missing.dig");
+
+        call("doc.insertElement", p("docId", child, "name", "In", "x", 0, "y", 100, "attrs", p("Label", "B")));
+        int pins = pinsOf(parent);
+        assertEquals(Set.of(parent, top, missing), save(child, dir, "child.dig"));
+        assertEquals("the parent shows the new input", pins + 1, pinsOf(parent));
+
+        // A new file replaces the missing part.
+        int later = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", later, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "C")));
+        assertEquals(Set.of(missing), save(later, dir, "later.dig"));
+        assertFalse(call("doc.snapshot", p("docId", missing)).getJSONArray("elements").getJSONObject(0).optBoolean("missing"));
+        assertEquals(Set.of(), save(unrelated, dir, "unrelated.dig"));
+
+        // A generic circuit can choose its parts by code.
+        call("doc.setAttrs", p("docId", top, "values", p("isGeneric", true)));
+        assertEquals(Set.of(top), save(unrelated, dir, "unrelated.dig"));
+    }
+
+    private int parentOf(File dir, String child, String name) throws Exception {
+        int doc = call("doc.new", p()).getInt("docId");
+        save(doc, dir, name);
+        call("doc.insertElement", p("docId", doc, "name", child, "x", 0, "y", 0));
+        save(doc, dir, name);
+        return doc;
+    }
+
+    private int pinsOf(int doc) {
+        return call("doc.snapshot", p("docId", doc)).getJSONArray("elements").getJSONObject(0).getJSONArray("pins").length();
+    }
+
+    /** Saves a document and returns the other documents that were rendered again. */
+    private Set<Integer> save(int doc, File dir, String name) {
+        call("doc.save", p("docId", doc, "path", new File(dir, name).getPath()));
+        Set<Integer> changed = new HashSet<>();
+        for (String line : out.toString(StandardCharsets.UTF_8).split("\n")) {
+            JSONObject o = new JSONObject(line);
+            if (o.optString("event").equals("doc.changed"))
+                changed.add(o.getJSONObject("params").getInt("docId"));
+        }
+        return changed;
     }
 
     /** After auto save the opened version is still reachable, and undo brings the changes back. */
