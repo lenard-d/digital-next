@@ -434,11 +434,24 @@ public final class Features {
     }
 
     /**
+     * Creates a circuit with the gate symbols chosen in the settings
+     *
+     * @param tt   the table
+     * @param mode see {@link #synthesize(TruthTable, de.neemann.digital.draw.shapes.ShapeFactory, String)}
+     * @return the circuit
+     * @throws Exception Exception
+     */
+    static Circuit synthesize(TruthTable tt, String mode) throws Exception {
+        boolean ieee = Settings.getInstance().get(Keys.SETTINGS_IEEE_SHAPES);
+        return synthesize(tt, new de.neemann.digital.draw.shapes.ShapeFactory(new ElementLibrary(), ieee), mode);
+    }
+
+    /**
      * Creates a circuit from a truth table, like Digital's "Create circuit" menu
      *
      * @param tt           the table
      * @param shapeFactory the shape factory
-     * @param mode         normal, nand, nor or two
+     * @param mode         normal, nand, nor, nandTwo, norTwo, two, three, jk or lut
      * @return the circuit
      * @throws Exception Exception
      */
@@ -446,12 +459,24 @@ public final class Features {
         ExpressionListenerStore store = new ExpressionListenerStore(null);
         new ExpressionCreator(tt).create(store);
         ExpressionModifier[] mods;
+        // "NAND only" means it: a negation is a gate with both inputs connected, not a Not gate
+        ElementTypeDescription inverter = null;
         switch (mode) {
             case "nand":
                 mods = new ExpressionModifier[]{new NAnd()};
+                inverter = de.neemann.digital.core.basic.NAnd.DESCRIPTION;
                 break;
             case "nor":
                 mods = new ExpressionModifier[]{new NOr()};
+                inverter = de.neemann.digital.core.basic.NOr.DESCRIPTION;
+                break;
+            case "nandTwo":
+                mods = new ExpressionModifier[]{new NInputs(2), new NAnd()};
+                inverter = de.neemann.digital.core.basic.NAnd.DESCRIPTION;
+                break;
+            case "norTwo":
+                mods = new ExpressionModifier[]{new NInputs(2), new NOr()};
+                inverter = de.neemann.digital.core.basic.NOr.DESCRIPTION;
                 break;
             case "two":
                 mods = new ExpressionModifier[]{new NInputs(2)};
@@ -466,6 +491,7 @@ public final class Features {
         CircuitBuilder builder = new CircuitBuilder(shapeFactory, tt.getVars())
                 .setUseJK(jk)
                 .setUseLUTs(mode.equals("lut"))
+                .setInverterGate(inverter)
                 .setModelAnalyzerInfo(tt.getModelAnalyzerInfo());
         new BuilderExpressionCreator(builder, mods).setUseJKOptimizer(jk).create(store);
         return builder.createCircuit();

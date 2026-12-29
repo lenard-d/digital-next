@@ -16,7 +16,7 @@ import static de.neemann.digital.draw.shapes.GenericShape.SIZE;
 
 /**
  * Takes a fragment and sets all inputs to a single value.
- * Used to create a circuit with a JK ff with J==K.
+ * Used to create a circuit with a JK ff with J==K, and an inverter from a NAnd or NOr gate.
  */
 public class FragmentSameInValue implements Fragment {
     private final Fragment fragment;
@@ -45,7 +45,8 @@ public class FragmentSameInValue implements Fragment {
 
     @Override
     public void addToCircuit(Vector pos, Circuit circuit) {
-        List<Vector> in = Vector.add(fragment.getInputs(), pos);
+        Vector p0 = pos.add(this.pos);
+        List<Vector> in = Vector.add(fragment.getInputs(), p0);
 
         Vector last = null;
         for (Vector v : in) {
@@ -56,13 +57,13 @@ public class FragmentSameInValue implements Fragment {
             last = p;
         }
 
-        fragment.addToCircuit(pos, circuit);
+        fragment.addToCircuit(p0, circuit);
     }
 
     @Override
     public List<Vector> getInputs() {
         int y = fragment.getInputs().get(0).y;
-        return Arrays.asList(new Vector(SIZE, y));
+        return Arrays.asList(new Vector(SIZE, y).add(pos));
     }
 
     @Override
