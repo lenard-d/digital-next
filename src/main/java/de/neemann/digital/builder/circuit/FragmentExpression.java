@@ -84,7 +84,8 @@ public class FragmentExpression implements Fragment {
         }
 
         for (ConstExpression ce : constExpr)
-            ce.setXPos(width);
+            // On wide gates a wire can bend more than one grid step before its pin.
+            ce.setXPos(width - Math.max(0, fragments.size() / 2 - 1) * SIZE);
 
         int centerIndex = fragments.size() / 2;
         int y;

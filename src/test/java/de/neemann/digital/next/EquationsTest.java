@@ -100,6 +100,11 @@ public class EquationsTest extends TestCase {
         check("Y A", "A Y", "Y0", r -> r.test("A") && r.test("Y"));
     }
 
+    public void testConstantInputsOnWideGates() throws Exception {
+        check("Y=A+B+1+1", "A B", "Y", r -> true);
+        check("Y=!(A+B+0+0)", "A B", "Y", r -> !r.test("A") && !r.test("B"));
+    }
+
     public void testSeveralOutputs() throws Exception {
         Map<String, Predicate<Row>> half = new TreeMap<>(Map.of(
                 "S", r -> r.test("A") ^ r.test("B"),
@@ -139,6 +144,7 @@ public class EquationsTest extends TestCase {
         for (String text : new String[]{"Y = A = B", "Y == A", "A B = C", "!Y = A", "Y' = A", "A + B = Y", "Z_1^n = A", "S = A ^ B C = A B", "(A) = B"})
             checkError(text, "err_comparisonNeedsParentheses");
         checkError("Y = A, Y = B", "err_outputDefinedTwice_N", "Y");
+        checkError("Z=X;X=Y;Y=X", "err_outputDependsOnItself_N", "X");
         checkError("Y = Y + A", "err_outputDependsOnItself_N", "Y");
         checkError("Q = !(R + P), P = !(S + Q)", "err_outputDependsOnItself_N", "Q");
         checkError("let U=A let V=B", "err_parserUnexpectedToken_N", "let");

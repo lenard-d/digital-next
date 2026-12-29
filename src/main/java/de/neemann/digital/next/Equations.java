@@ -67,7 +67,7 @@ final class Equations {
                 if (next == null && !usesOneOf(e.getValue(), open))
                     next = e.getKey();
             if (next == null)
-                throw new ParseException(Lang.get("err_outputDependsOnItself_N", open.keySet().iterator().next()));
+                throw new ParseException(Lang.get("err_outputDependsOnItself_N", cycleMember(open)));
             cb.addCombinatorial(next, open.remove(next));
         }
         Circuit circuit = cb.createCircuit();
@@ -156,6 +156,19 @@ final class Equations {
             else if (c == '=' && depth == 0 && (i == 0 || "!~¬".indexOf(text.charAt(i - 1)) < 0))
                 throw new ParseException(Lang.get("err_comparisonNeedsParentheses"));
         }
+    }
+
+    // When no equation is ready, follow unresolved dependencies until a name repeats.
+    private static String cycleMember(Map<String, Expression> open) {
+        HashSet<String> seen = new HashSet<>();
+        String name = open.keySet().iterator().next();
+        while (seen.add(name))
+            for (Variable v : variables(open.get(name)))
+                if (open.containsKey(v.getIdentifier())) {
+                    name = v.getIdentifier();
+                    break;
+                }
+        return name;
     }
 
     private static boolean usesOneOf(Expression e, Map<String, Expression> outputs) {
