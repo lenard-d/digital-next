@@ -29,4 +29,20 @@ public interface ValueArray {
      * @return the number of bytes used in the values
      */
     int getBytesPerValue();
+
+    /**
+     * Lets a bounded destination reject numbers before conversion can truncate them.
+     * @param token original token
+     * @param start index of the first digit
+     * @param radix 16 for a word, 10 for a repeat count
+     */
+    default void checkLiteral(String token, int start, int radix) {
+    }
+
+    /**
+     * Checks a byte address before conversion to a word index.
+     * @param address unsigned byte address
+     */
+    default void checkByteAddress(int address) {
+    }
 }

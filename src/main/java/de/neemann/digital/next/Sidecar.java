@@ -259,40 +259,7 @@ public final class Sidecar {
             d.insertItems(items);
             return snapshot(d);
         });
-        handlers.put("doc.attrs", p -> {
-            DocumentSession d = doc(p);
-            int index = p.optInt("element", -1);
-            JSONObject o = new JSONObject();
-            if (index < 0) {
-                o.put("title", Lang.get("menu_editAttributes"));
-                o.put("attrs", AttributeCodec.describe(DocumentSession.getCircuitKeys(), d.getCircuit().getAttributes(), null));
-            } else {
-                VisualElement ve = d.getCircuit().getElements().get(index);
-                ElementTypeDescription t = d.getType(ve);
-                o.put("title", t.getTranslatedName());
-                o.put("name", ve.getElementName());
-                o.put("help", t.getDescription(ve.getElementAttributes()));
-                o.put("attrs", AttributeCodec.describe(t.getAttributeList(), ve.getElementAttributes(), t));
-            }
-            return o;
-        });
-        handlers.put("doc.setAttrs", p -> {
-            DocumentSession d = editable(p);
-            int index = p.optInt("element", -1);
-            if (index < 0)
-                d.setCircuitAttributes(p.getJSONObject("values"));
-            else
-                d.setElementAttributes(index, p.getJSONObject("values"));
-            return snapshot(d);
-        });
-        handlers.put("doc.symbol", p -> {
-            DocumentSession d = doc(p);
-            File f = d.getFile() != null ? d.getFile() : new File(Lang.get("msg_actualCircuit") + ".dig");
-            ElementTypeDescriptionCustom desc = ElementLibrary.createCustomDescription(f, d.getCircuit(), d.getLibrary());
-            String name = f.getName();
-            desc.setShortName(name.endsWith(".dig") ? name.substring(0, name.length() - 4) : name);
-            return SnapshotRenderer.renderShape(d.getShapeFactory().createCustomShape(desc, new ElementAttributes()));
-        });
+        registerInspector();
         handlers.put("lib.tree", p -> {
             DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
             if (d == null)
@@ -314,6 +281,54 @@ public final class Sidecar {
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         EditTools.register(this, handlers);
+    }
+
+    private void registerInspector() {
+        handlers.put("doc.attrs", p -> {
+            DocumentSession d = doc(p);
+            int index = p.optInt("element", -1);
+            JSONObject o = new JSONObject();
+            if (index < 0) {
+                o.put("title", Lang.get("menu_editAttributes"));
+                o.put("attrs", AttributeCodec.describe(DocumentSession.getCircuitKeys(), d.getCircuit().getAttributes(), null));
+            } else {
+                VisualElement ve = d.getCircuit().getElements().get(index);
+                ElementTypeDescription t = d.getType(ve);
+                o.put("title", t.getTranslatedName());
+                o.put("name", ve.getElementName());
+                o.put("help", t.getDescription(ve.getElementAttributes()));
+                JSONArray fields = AttributeCodec.describe(t.getAttributeList(), ve.getElementAttributes(), t);
+                MemoryFiles.describe(fields, d, index, ve.getElementAttributes());
+                o.put("attrs", fields);
+            }
+            return o;
+        });
+        handlers.put("doc.setAttrs", p -> {
+            DocumentSession d = editable(p);
+            int index = p.optInt("element", -1);
+            if (index < 0)
+                d.setCircuitAttributes(p.getJSONObject("values"));
+            else
+                d.setElementAttributes(index, p.getJSONObject("values"));
+            return snapshot(d);
+        });
+        handlers.put("doc.loadMemory", p -> {
+            DocumentSession d = editable(p);
+            MemoryFiles.transfer(d, p, false);
+            return snapshot(d);
+        });
+        handlers.put("doc.saveMemory", p -> {
+            MemoryFiles.transfer(editable(p), p, true);
+            return JSONObject.NULL;
+        });
+        handlers.put("doc.symbol", p -> {
+            DocumentSession d = doc(p);
+            File f = d.getFile() != null ? d.getFile() : new File(Lang.get("msg_actualCircuit") + ".dig");
+            ElementTypeDescriptionCustom desc = ElementLibrary.createCustomDescription(f, d.getCircuit(), d.getLibrary());
+            String name = f.getName();
+            desc.setShortName(name.endsWith(".dig") ? name.substring(0, name.length() - 4) : name);
+            return SnapshotRenderer.renderShape(d.getShapeFactory().createCustomShape(desc, new ElementAttributes()));
+        });
     }
 
     private JSONObject renderItems(List<Movable> items) {
