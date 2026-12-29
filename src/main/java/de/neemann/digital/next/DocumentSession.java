@@ -23,6 +23,7 @@ import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.library.ElementNotFoundException;
 import de.neemann.digital.draw.library.ElementTypeDescriptionCustom;
+import de.neemann.digital.draw.library.LibraryNode;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.gui.Settings;
 import de.neemann.digital.gui.components.CircuitComponent;
@@ -40,11 +41,14 @@ import de.neemann.digital.undo.ModifyException;
 import de.neemann.digital.undo.UndoManager;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 
@@ -271,7 +275,11 @@ public final class DocumentSession {
     public void revertToOpened(String label) throws ModifyException {
         if (opened == null)
             return;
-        Circuit source = opened;
+        replaceContent(opened, label);
+        partsRenumbered();
+    }
+
+    private void replaceContent(Circuit source, String label) throws ModifyException {
         modify(new Modification<Circuit>() {
             @Override
             public void modify(Circuit c) {
@@ -290,7 +298,67 @@ public final class DocumentSession {
                 return label;
             }
         });
-        partsRenumbered();
+    }
+
+    /**
+     * Opens a document again after a crash of the core. The interface keeps what is needed for this.
+     *
+     * @param id       the id of the document before the crash
+     * @param file     its file, null if it was never saved
+     * @param unsaved  its content in the file format, null if it had no unsaved changes
+     * @param fileHash the {@link #getFileHash()} before the crash
+     * @param version  the version that the interface shows
+     * @param label    the name of the step that brings the unsaved changes back
+     * @return the document
+     * @throws IOException     if the file can not be read and there is no unsaved content
+     * @throws ModifyException ModifyException
+     */
+    static DocumentSession restore(int id, File file, String unsaved, int fileHash, int version, String label) throws IOException, ModifyException {
+        DocumentSession d;
+        try {
+            d = new DocumentSession(id, file);
+        } catch (IOException e) {
+            if (unsaved == null)
+                throw e;
+            // The file is gone or broken, but the unsaved content is complete.
+            d = new DocumentSession(id, (File) null);
+            d.file = file;
+            d.library.setRootFilePath(file.getParentFile());
+            d.getCircuit().setOrigin(file);
+        }
+        boolean sameFile = d.getFileHash() == fileHash;
+        if (unsaved != null) {
+            d.replaceContent(Circuit.loadCircuit(new ByteArrayInputStream(unsaved.getBytes(StandardCharsets.UTF_8)), d.shapeFactory), label);
+            // Another program changed or deleted the file. Auto save must not overwrite that.
+            if (file != null && !sameFile)
+                d.knownContent = new byte[0];
+        }
+        // The parts have the numbers that the interface knows, except if the content is new.
+        d.version = version;
+        d.partsRenumbered();
+        d.version++;
+        // Loading joins wires again, so they can have other numbers than in the interface.
+        d.wireNumbers.clear(d.version);
+        if (unsaved == null && !sameFile)
+            d.partsRenumbered();
+        return d;
+    }
+
+    /**
+     * @return the content in the file format
+     * @throws IOException IOException
+     */
+    String getContent() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        getCircuit().save(out);
+        return out.toString(StandardCharsets.UTF_8.name());
+    }
+
+    /**
+     * @return a number that tells if the file has the content that this document last loaded or saved
+     */
+    int getFileHash() {
+        return Arrays.hashCode(knownContent);
     }
 
     /**
@@ -395,6 +463,15 @@ public final class DocumentSession {
         getCircuit().clearState();
         version++;
         return true;
+    }
+
+    /**
+     * @param other the file of another circuit
+     * @return true if this circuit uses the file as a subcircuit, directly or through its subcircuits
+     */
+    boolean usesFile(File other) {
+        LibraryNode node = library.getElementNodeOrNull(other.getName());
+        return node != null && other.equals(node.getFile()) && usesFile(getCircuit(), other.getName(), new HashSet<>());
     }
 
     /**

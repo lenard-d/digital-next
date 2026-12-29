@@ -7,7 +7,7 @@ import { TextDraft } from './textDraft'
 
 vi.mock('./api', () => ({ CoreError: class extends Error {}, core: vi.fn(), dn: { unsavedDialog: vi.fn(), refusedTextDialog: vi.fn() } }))
 
-const clean = { version: 0, numbering: 0, file: null, modified: false, canUndo: false, canRedo: false, canRevert: false }
+const clean = { fileHash: 0, version: 0, numbering: 0, file: null, modified: false, canUndo: false, canRedo: false, canRevert: false }
 let docId = 0
 
 beforeEach(() => {

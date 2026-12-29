@@ -5,6 +5,7 @@ import type { LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } fro
 import { extractionError, extractionResult, t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
 import { openTableSheet, type Table } from './analysis/tableSheet'
+import { restoreDoc } from './recovery'
 
 function fileName(path: string | null): string {
   if (!path) return t('untitled')
@@ -153,6 +154,7 @@ export async function save(d: DocState | undefined = activeDoc(), as = false): P
     if (!path) return false
     if (!path.toLowerCase().endsWith('.dig')) path += '.dig'
   }
+  if (useStore.getState().docs.find((x) => x.id === d.id)?.lost) await restoreDoc(d)
   const s = await core<Snapshot>('doc.save', { docId: d.id, path })
   applySaved(s)
   await dn.addRecent(path)

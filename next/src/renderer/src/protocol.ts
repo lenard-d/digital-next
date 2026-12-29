@@ -42,6 +42,10 @@ export type Snapshot = {
   /** Like version, but a save in the same folder does not change it. */
   revision: number
   file: string | null
+  /** With `unsaved`, for doc.restore after a crash of the core. Tells if another program changed the file since. */
+  fileHash: number
+  /** The content in the file format, if there are unsaved changes. */
+  unsaved?: string
   modified: boolean
   canUndo: boolean
   canRedo: boolean
@@ -181,6 +185,9 @@ export type Fsm = {
   /** As in Snapshot, for states and transitions. */
   numbering: number
   file: string | null
+  /** As in Snapshot. */
+  fileHash: number
+  unsaved?: string
   modified: boolean
   canUndo: boolean
   canRedo: boolean

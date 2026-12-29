@@ -12,7 +12,7 @@ export type SheetMode = 'circuit' | 'new' | 'expression' | 'table'
 export type Table = TruthTableResult & { tableId: number }
 
 /** The table in the open sheet. It has unsaved changes while the two counters differ. */
-let current: { tableId: number; edits: number; savedEdits: number } | null = null
+let current: { table: Table; tableId: number; edits: number; savedEdits: number; lost?: boolean } | null = null
 
 /** Opens the sheet with its own table. A sheet with unsaved changes asks first. */
 export async function openTableSheet(mode: SheetMode, load?: () => Promise<Table>): Promise<void> {
@@ -30,9 +30,9 @@ export async function closeTableSheet(): Promise<void> {
 }
 
 /** Called by the view when its table is loaded. Replaces an earlier table of the same sheet. */
-export function startTableSession(tableId: number): void {
+export function startTableSession(table: Table): void {
   endTableSession()
-  current = { tableId, edits: 0, savedEdits: 0 }
+  current = { table, tableId: table.tableId, edits: 0, savedEdits: 0 }
 }
 
 export function endTableSession(): void {
@@ -50,8 +50,30 @@ export const tableHasEdits = (): boolean => current !== null && current.edits > 
 
 export async function editTable(method: string, params: Record<string, unknown>): Promise<Table> {
   if (!current) throw new Error(t('tableTitle'))
-  current.edits++
-  return core<Table>(method, { tableId: current.tableId, ...params })
+  const session = current
+  session.edits++
+  session.table = await core<Table>(method, { tableId: session.tableId, ...params })
+  return session.table
+}
+
+/**
+ * The core has stopped. Returns true if the table has to be restored now. Without edits nothing can be lost:
+ * the table of a circuit is loaded again with its circuit, any other table must be opened again.
+ */
+export function loseTable(): boolean {
+  if (!current || !tableHasEdits() || current.lost) return false
+  current.lost = true
+  return true
+}
+
+/** Gives the table to the new process of the core after a crash. */
+export async function restoreTable(): Promise<void> {
+  const session = current!
+  const { tableId, inputs, outputs, rows, rowsTotal } = session.table
+  // The interface has only the first rows of a very large table.
+  if (rows.length < rowsTotal) throw new Error(t('restoreFailed', t('tableTitle')))
+  await core('table.restore', { tableId, inputs, outputs, rows })
+  session.lost = false
 }
 
 /** Saves the table as a .tru file. Returns false if the user cancels. */
@@ -62,6 +84,7 @@ export async function saveTable(): Promise<boolean> {
   if (!path || !table) return false
   // The file contains the edits sent until now. Later ones stay unsaved.
   const edits = table.edits
+  if (table.lost) await restoreTable()
   await core('table.save', { tableId: table.tableId, path })
   table.savedEdits = edits
   toast(t('savedTo', path.split(/[\\/]/).pop()!))

@@ -39,6 +39,11 @@ export function useAutoSave(): void {
       toast(text, 'error')
     }
 
+    const fileOf = (id: number): string | null | undefined => {
+      const { docs, machines } = useStore.getState()
+      return (docs.find((x) => x.id === id)?.snapshot ?? machines.find((x) => x.id === id)?.fsm)?.file
+    }
+
     const write = async (id: number): Promise<void> => {
       const s = useStore.getState()
       const d = s.docs.find((x) => x.id === id)
@@ -49,7 +54,8 @@ export function useAutoSave(): void {
         let result: 'saved' | 'conflict' | null = null
         if (d?.snapshot.modified && !d.sim && autoSaves(d.snapshot.file)) result = await writeDoc(d)
         else if (m?.fsm.modified && autoSaves(m.fsm.file)) result = await writeMachine(m)
-        if (result === 'conflict') {
+        // "Save As" can give the tab another file before the answer comes. Then the old file does not matter.
+        if (result === 'conflict' && fileOf(id) === (d?.snapshot.file ?? m?.fsm.file)) {
           conflicts.add(id)
           report(id, t('autoSaveConflict', name))
         }

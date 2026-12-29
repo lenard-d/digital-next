@@ -44,6 +44,8 @@ export type DocState = {
   error: { message: string; elements: number[]; wires: number[] } | null
   tests: TestResults | null
   library: LibNode | null
+  /** The core crashed and does not have this circuit yet; see recovery.ts. */
+  lost?: boolean
 }
 
 /** A state machine (.fsm) open in its own tab. Its tab id is negative, so it never equals a circuit's docId. */
@@ -54,6 +56,8 @@ export type MachineTab = {
   view: MachineView
   /** Fit the view to the diagram when the editor is laid out next (after opening a file, or ⌘0). */
   fit?: boolean
+  /** As in DocState. */
+  lost?: boolean
 }
 
 export type PanelTab = 'tests' | 'values' | 'io' | 'displays'

@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { copyFileSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { command, launch, quit } from './app'
+import { command, launch, quit, signalCore } from './app'
 
 const EXAMPLE = resolve(__dirname, '../../src/main/dig/nmos/inverterNmos.dig')
 /** Long enough that only a flush (focus loss, closing) can save within a test. */
@@ -127,6 +127,63 @@ test('auto save does not overwrite a change made by another program', async () =
   expect(read(file)).not.toBe(external)
   await quit(app)
 })
+
+for (const format of ['dig', 'fsm'])
+  for (const trigger of ['timer', 'blur'])
+    test(`auto save by ${trigger} does not write the old .${format} file while Save As is slow`, async () => {
+      const { app, win } = await launch(trigger === 'blur' ? NEVER : { DN_AUTO_SAVE_DELAY_MS: '3000' })
+      const blur = (): Promise<unknown> => win.evaluate(() => window.dispatchEvent(new Event('blur')))
+      const saveAs = async (path: string): Promise<void> => {
+        await app.evaluate(({ dialog }, filePath) => {
+          dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+        }, path)
+        await command(app, 'saveAs')
+      }
+      const change = (): Promise<void> => (format === 'dig' ? command(app, 'rotate') : win.locator('.toolbar .tool').first().click())
+      try {
+        const folder = mkdtempSync(join(tmpdir(), 'dn-autosave-'))
+        const old = join(folder, `Old.${format}`)
+        const copy = join(folder, `Copy.${format}`)
+        if (format === 'dig') {
+          copyFileSync(EXAMPLE, old)
+          await open(app, win, old)
+          await command(app, 'selectAll')
+        } else {
+          await command(app, 'fsm')
+          await change()
+          await expect(win.locator('.fsm-state')).toHaveCount(1)
+          await saveAs(old)
+        }
+        await expect(tab(win)).toHaveAttribute('title', old)
+        await expect(tab(win)).not.toHaveClass(/modified/)
+
+        await change()
+        await expect(tab(win)).toHaveClass(/modified/)
+        const external = read(old) + '<!-- other program -->'
+        writeFileSync(old, external)
+        signalCore(app, 'SIGSTOP')
+        const saved = saveAs(copy)
+        await win.waitForTimeout(500)
+        const changed = change()
+        await win.waitForTimeout(500)
+        if (trigger === 'blur') await blur()
+        else await win.waitForTimeout(3000)
+        signalCore(app, 'SIGCONT')
+        await Promise.all([saved, changed])
+
+        // The tab keeps the new file, and auto save goes on there with the last change.
+        await expect(tab(win)).toHaveAttribute('title', copy)
+        await expect(tab(win)).toHaveClass(/modified/)
+        await win.waitForTimeout(500)
+        if (trigger === 'blur') await blur()
+        await expect(tab(win)).not.toHaveClass(/modified/, { timeout: 10_000 })
+        await expect(tab(win)).toHaveAttribute('title', copy)
+        expect(read(old)).toBe(external)
+        await expect(win.locator('.toast.error')).toHaveCount(0)
+      } finally {
+        await quit(app)
+      }
+    })
 
 test('auto save never writes into the bundled examples', async () => {
   const stamp = statSync(EXAMPLE).mtimeMs
