@@ -117,6 +117,12 @@ public class CpuComparisonTest extends TestCase {
         }
     }
 
+    /** The app must not promise that the next clock change shows a change that never comes. */
+    public void testMissingChange() throws Exception {
+        assertTrue(compare(RiscvCpu.create(Kind.SINGLE, Fault.STORE_NEVER), trace("memory")).isMissing());
+        assertFalse(compare(RiscvCpu.create(Kind.SINGLE, Fault.SUB_ADDS), trace("arithmetic")).isMissing());
+    }
+
     /** These mistakes give the same answer in each kind of CPU. */
     public void testFaultInEachKind() throws Exception {
         for (Kind k : Kind.values()) {

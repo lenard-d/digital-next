@@ -91,6 +91,8 @@ public final class Simulation implements StatusInterface {
     private final boolean micro;
     /** Not null: runs the program of a CPU comparison until the first difference, see {@link CpuCheck#prepare}. */
     private final JSONObject cpu;
+    /** Where that difference is, see {@link CpuCheck#place}. */
+    private JSONObject cpuPlace;
     private final ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
     private final SnapshotRenderer renderer = new SnapshotRenderer();
     private final HashSet<Object> highlighted = new HashSet<>();
@@ -138,7 +140,8 @@ public final class Simulation implements StatusInterface {
                 sidecar.stopSimulation(d.getId());
                 return s.errorResult(e);
             }
-            return s.frame(true);
+            JSONObject first = s.frame(true);
+            return s.cpuPlace == null ? first : first.put("cpuPlace", s.cpuPlace);
         });
         handlers.put("sim.stop", p -> {
             DocumentSession d = sidecar.doc(p);
@@ -291,6 +294,8 @@ public final class Simulation implements StatusInterface {
             cpuParts.clearRegisters();
             for (int i = cpu.getInt("halfCycles"); i > 0 && model.isRunning(); i--)
                 cpuParts.halfCycle();
+            if (cpu.has("kind"))
+                cpuPlace = CpuCheck.place(cpu, cpuParts, modelCreator, circuit, doc.getLibrary());
         }
         if (micro) {
             synchronized (highlighted) {

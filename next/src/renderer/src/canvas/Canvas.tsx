@@ -11,6 +11,7 @@ import type { ElementInfo, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
 import { t } from '../../../shared/i18n'
 import { CircuitNotes } from '../notes/CircuitNotes'
+import { unmark } from '../cpu/comparison'
 import { dn } from '../api'
 
 /**
@@ -104,8 +105,12 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    if (!doc.view && size.w > 0) setView(fitView(circuitBox(doc.snapshot.elements, doc.snapshot.wires), size.w, size.h))
-  }, [doc.view, size.w, size.h, doc.snapshot, setView])
+    if (doc.view || size.w <= 0) return
+    const marked = sim?.marked.elements.map((i) => sim.elements[i]) ?? []
+    const fit = fitView(marked.length > 0 ? circuitBox(marked, []) : circuitBox(doc.snapshot.elements, doc.snapshot.wires), size.w, size.h)
+    // Not closer than the normal size at a marked part, so that its neighbors stay visible.
+    setView(marked.length > 0 && fit.scale > 1 ? zoomAt(fit, 1 / fit.scale, size.w / 2, size.h / 2) : fit)
+  }, [doc.view, size.w, size.h, doc.snapshot, sim, setView])
 
   // Fit and zoom commands from the menu.
   useEffect(() => {
@@ -344,6 +349,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     const p = world(e)
     switch (g.type) {
       case 'sim':
+        if (!g.moved) unmark(doc.id)
         if (!g.onElement && !g.moved) {
           const wire = hitWire(wires, g.world, WIRE_HIT_PX / view.scale)
           trace.setTarget(wire < 0 ? null : { wire, bit: 0 })
@@ -640,6 +646,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           {sim && wires[trace.preview] && <SelectionMarks elements={elements} wires={wires}
             sel={{ elements: [], wires: [trace.preview] }} hidden={false} />}
           {sim && trace.marks && <SelectionMarks elements={elements} wires={wires} sel={trace.marks} hidden={false} />}
+          {sim && <SelectionMarks elements={elements} wires={wires} sel={sim.marked} hidden={false} />}
           {!sim && <SelectionMarks elements={elements} wires={wires} sel={doc.selection} hidden={!!moving} />}
           {moving && (
             <MovePreview elements={elements} wires={wires} sel={doc.selection} dx={moving.dx} dy={moving.dy} ek={ek} wk={wk} />

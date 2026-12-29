@@ -1,6 +1,6 @@
 import { edit, startSim } from '../actions'
 import { core, dn } from '../api'
-import { activeDoc, useStore, type DocState } from '../store'
+import { activeDoc, EMPTY_SEL, useStore, type DocState } from '../store'
 import type { CpuDifference, CpuParts, CpuResult, CpuRole } from '../protocol'
 
 /** One of the programs of the app, or a trace file of the user. */
@@ -72,5 +72,12 @@ export async function compareCpu(d: DocState): Promise<void> {
 }
 
 /** Starts the simulation with the program and stops just before the difference. */
-export const showDifference = (r: CpuDifference & { of: CpuProgram }): Promise<void> =>
-  startSim(false, { ...r.of, parts: r.parts, halfCycles: r.halfCycles })
+export async function showDifference(docId: number, { of, kind, place, expected, actual, parts, halfCycles }: CpuDifference & { of: CpuProgram }): Promise<void> {
+  await startSim(false, { ...of, kind, place, expected, actual, parts, halfCycles })
+  // Without a view, the canvas moves to the marked parts.
+  useStore.getState().setDoc(docId, (d) => (d.sim?.marked.elements.length ? { view: null } : {}))
+}
+
+/** Removes the mark at the difference of a CPU. */
+export const unmark = (docId: number): void =>
+  useStore.getState().setDoc(docId, (d) => (d.sim?.marked.elements.length ? { sim: { ...d.sim, marked: EMPTY_SEL } } : {}))
