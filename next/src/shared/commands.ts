@@ -13,6 +13,7 @@ export type CommandId =
   | 'zoomIn' | 'zoomOut' | 'fit' | 'actualSize'
   | 'swapPart'
   | 'togglePalette' | 'toggleInspector' | 'togglePanel' | 'presentation' | 'commandPalette'
+  | 'renameSignal'
   | 'nextTab' | 'previousTab'
   | 'simStart' | 'simMicro' | 'simStop' | 'simStep' | 'simRunToBreak' | 'simClock'
   | 'runTests' | 'values' | 'graph'
@@ -83,6 +84,7 @@ export const MENUS: MenuSpec[] = [
       { id: 'rotate', label: 'rotate', accelerator: 'R', displayOnly: true },
       { id: 'extract', label: 'extract' },
       { id: 'find', label: 'find', accelerator: 'CmdOrCtrl+F' },
+      { id: 'renameSignal', label: 'renameSignal', accelerator: 'N', displayOnly: true },
       'separator',
       { id: 'circuitSettings', label: 'circuitSettings', accelerator: 'CmdOrCtrl+Shift+E' },
       {
