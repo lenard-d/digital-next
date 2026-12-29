@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { core, dn } from '../api'
+import { signalName } from './signalName'
 import { run } from '../actions'
 import { activeDoc, useStore, type DocState } from '../store'
 import type { KMap, Snapshot } from '../protocol'
@@ -216,7 +217,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
             {data?.exprError && <p className="analysis-error inline">{data.exprError}</p>}
             {data?.expressions.map((e, i) => (
               <p key={i} className="expr">
-                <span className="mono">{e.name}</span> = <span className="mono">{e.expr}</span>
+                <span className="mono">{signalName(e.name)}</span> = <span className="mono">{e.expr}</span>
               </p>
             ))}
             {data && !data.exprError && (
@@ -320,7 +321,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
                   <div className="segmented small">
                     {kmaps.map((k, i) => (
                       <button key={k.output} type="button" aria-pressed={i === kmapOut} onClick={() => setKmapOut(i)}>
-                        {k.output}
+                        {signalName(k.output)}
                       </button>
                     ))}
                   </div>
@@ -341,7 +342,7 @@ function ColumnName({ name, onRename }: { name: string; onRename: (n: string) =>
   if (!editing)
     return (
       <span className="col-name" onDoubleClick={() => { setValue(name); setEditing(true) }} title={t('renameHint')}>
-        {name}
+        {signalName(name)}
       </span>
     )
   return (

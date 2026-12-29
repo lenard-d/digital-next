@@ -4,7 +4,7 @@ import { WiringMarks } from './WiringMarks'
 import { svgCache, useStore, type DocState, type Selection, EMPTY_SEL } from '../store'
 import { edit, numberPin, openPath, run, simCall, toggleSim } from '../actions'
 import {
-  bodyBox, circuitBox, fitView, GRID, hitConnector, hitElement, hitWire, itemsInBox, normBox, route, snap, snapPt, toWorld, zoomAt,
+  bodyBox, circuitBox, fitView, GRID, hitConnector, hitElement, hitWire, itemsInBox, keepVisible, normBox, route, snap, snapPt, toWorld, zoomAt,
   type Pt, type View,
 } from './geometry'
 import { cancelFloating, place, useInsert, type Floating } from './insert'
@@ -121,6 +121,18 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     // Not closer than the normal size at a marked part, so that its neighbors stay visible.
     setView(marked.length > 0 && fit.scale > 1 ? zoomAt(fit, 1 / fit.scale, size.w / 2, size.h / 2) : fit)
   }, [doc.view, size.w, size.h, doc.snapshot, sim, setView])
+
+  // The panel below the canvas must not cover a part of a circuit that was fully visible.
+  const panelOpen = useStore((s) => s.panelOpen)
+  const panelWasOpen = useRef(panelOpen)
+  useLayoutEffect(() => {
+    const opened = panelOpen && !panelWasOpen.current
+    panelWasOpen.current = panelOpen
+    const el = ref.current
+    if (!opened || !el || !doc.view) return
+    const next = keepVisible(circuitBox(elements, wires), view, size, { w: el.clientWidth, h: el.clientHeight })
+    if (next !== view) setView(next)
+  }, [panelOpen])
 
   // Fit and zoom commands from the menu.
   useEffect(() => {
