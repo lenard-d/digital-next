@@ -145,6 +145,7 @@ public final class Tables {
                 t.tables.put(id, restore(p));
             return t.describe(id);
         });
+        handlers.put("table.minimize", p -> MinimizationSteps.describe(t.get(p), p.getInt("output")));
         handlers.put("table.createCircuit", p ->
                 sidecar.addDocument(Features.synthesize(t.get(p), p.optString("mode", "normal")), null));
         handlers.put("table.close", p -> {

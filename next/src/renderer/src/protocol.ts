@@ -224,6 +224,19 @@ export type KMap = {
   covers: { row: number; col: number; w: number; h: number; color: number }[]
 }
 
+/** A term of the minimization table: 0, 1 or - for each input, and the table rows it covers. */
+export type MinimizeTerm = { pattern: string; minterms: number[]; dontCares: number[] }
+/** The Quine-McCluskey steps for one output. A constant function has none. */
+export type MinimizeTable =
+  | { constant: '0' | '1' }
+  | {
+      /** `prime` is the index in `primes`; a term that only covers x has none. */
+      rounds: (MinimizeTerm & { ones: number; combined: boolean; prime?: number })[][]
+      primes: (MinimizeTerm & { expr: string; essential: boolean })[]
+      /** All smallest solutions; the first one is used for circuits. */
+      solutions: { expr: string; primes: number[] }[]
+    }
+
 /** A state of a state machine (.fsm), as the sidecar describes it. */
 export type FsmState = { name: string; number: number; values: string; initial: boolean; defaultDC: boolean; x: number; y: number; r: number }
 /** A transition between two states; x and y is the handle of its curve. */

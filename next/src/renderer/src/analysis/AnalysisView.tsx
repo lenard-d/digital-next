@@ -7,10 +7,11 @@ import type { KMap, Snapshot } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { TableEdits } from './TableEdits'
 import { KMapView } from './KMapView'
+import { MinimizeView, type MinimizePlace } from './MinimizeView'
 import { closeTableSheet, discardTable, editTable, endTableSession, exportTable, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
 import { CloseIcon } from '../shell/Icon'
 
-type Tab = 'table' | 'kmap'
+type Tab = 'table' | 'kmap' | 'minimize'
 
 /**
  * Truth table sheet. Shows the table of the current circuit, or a new empty table, and
@@ -23,6 +24,8 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('table')
   const [kmapOut, setKmapOut] = useState(0)
+  // Kept here, so that a look at the table or the K-map does not lose the step.
+  const [minimizePlace, setMinimizePlace] = useState<MinimizePlace>({ output: 0, step: 0 })
   const [cursor, setCursorState] = useState<{ row: number; out: number }>({ row: 0, out: 0 })
   // Keys can arrive faster than React renders; the ref always holds the latest position.
   const cursorRef = useRef(cursor)
@@ -168,6 +171,9 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
             <button type="button" role="tab" aria-selected={tab === 'kmap'} onClick={() => setTab('kmap')}>
               {t('kmap')}
             </button>
+            <button type="button" role="tab" aria-selected={tab === 'minimize'} onClick={() => setTab('minimize')}>
+              {t('minimize')}
+            </button>
           </div>
           <span className="spacer" />
           {data && <TableEdits canUndo={data.canUndo} canRedo={data.canRedo} call={call} />}
@@ -312,6 +318,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
               <p className="muted small">{t('tableRows', data.rows.length, data.rowsTotal)}</p>
             </div>
           )}
+          {data && tab === 'minimize' && <MinimizeView table={data} place={minimizePlace} setPlace={setMinimizePlace} />}
           {data && tab === 'kmap' &&
             (kmaps.length === 0 ? (
               <p className="muted">{t('noKmap')}</p>
