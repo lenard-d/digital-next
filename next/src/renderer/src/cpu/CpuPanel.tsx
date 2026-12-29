@@ -172,7 +172,7 @@ function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown
       {shown && (
         <>
           <p>{where(r, shown)}</p>
-          <p className="muted">{t(r.missing ? 'cpuShownMissing' : 'cpuShown')}</p>
+          {r.kind !== 'stuck' && <p className="muted">{t(r.missing ? 'cpuShownMissing' : isLateJump(r) ? 'cpuShownJump' : 'cpuShown')}</p>}
         </>
       )}
       <table className="data-table">
@@ -214,12 +214,16 @@ function difference(r: CpuDifference): string {
   }
 }
 
+/** A pipeline shows a wrong jump only later, at the first wrong change behind it. The program counter is somewhere else then. */
+const isLateJump = (r: CpuDifference): boolean => r.kind === 'pc' && r.pipeline
+
 /** Where to look in the circuit, in one line. */
-function where(r: CpuDifference, p: CpuPlace): string {
+export function where(r: CpuDifference, p: CpuPlace): string {
   if (p.elements.length === 0) return t('cpuPlaceUnknown')
   const part = p.labels.length > 0 ? `${p.type} ${p.labels.map((l) => t('cpuPlaceLabel', l)).join(', ')}` : t('cpuPlaceNoLabel', p.type!)
   const inside = (p.inside ? t('cpuPlaceInside', p.inside) : '') + (p.file && p.file !== p.inside ? t('cpuPlaceFile', p.file) : '')
   const values = r.kind === 'pc' ? [hex(r.expected), hex(r.actual)] : [number(r.expected), number(r.actual)]
+  if (isLateJump(r)) return t('cpuPlaceJump', part + inside, ...values, r.halfCycles + 1)
   const name = r.kind === 'pc' ? 'PC' : place(r.kind, r.place)
   const line = t('cpuPlace', part + inside, name, ...values, r.missing ? t('cpuPlaceFrom', r.halfCycles + 1) : r.halfCycles + 1)
   return p.same! > 1 ? `${line} ${t(p.inside ? 'cpuPlaceSameInside' : 'cpuPlaceSame', p.same!)}` : line

@@ -646,7 +646,8 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           {sim && wires[trace.preview] && <SelectionMarks elements={elements} wires={wires}
             sel={{ elements: [], wires: [trace.preview] }} hidden={false} />}
           {sim && trace.marks && <SelectionMarks elements={elements} wires={wires} sel={trace.marks} hidden={false} />}
-          {sim && <SelectionMarks elements={elements} wires={wires} sel={sim.marked} hidden={false} />}
+          {/* Not together with a traced signal: both marks look the same. */}
+          {sim && !trace.target && <SelectionMarks elements={elements} wires={wires} sel={sim.marked} hidden={false} />}
           {!sim && <SelectionMarks elements={elements} wires={wires} sel={doc.selection} hidden={!!moving} />}
           {moving && (
             <MovePreview elements={elements} wires={wires} sel={doc.selection} dx={moving.dx} dy={moving.dy} ek={ek} wk={wk} />
