@@ -212,6 +212,13 @@ public final class CpuTrace {
         }
 
         /**
+         * @return true for jal and jalr
+         */
+        boolean isJump() {
+            return (word & 0x7f) == 0x6f || (word & 0x7f) == 0x67;
+        }
+
+        /**
          * @return where a branch goes when its condition is true
          */
         long getBranchTarget() {

@@ -203,4 +203,67 @@ public class CpuComparisonTest extends TestCase {
                 assertEquals(t[0], e.getCode());
             }
     }
+
+    public void testUnexpectedRegisterBeforeLimit() throws Exception {
+        CpuTrace t = new CpuTrace(new StringReader("RV32I trace 1\n"
+                + "word 00000000 20002223\nword 00000004 00000013\nword 00000008 00100093\n"
+                + "step 00000000 20002223 m4[00000204]=00000000 | sw x0, 516(x0)\n"
+                + "step 00000004 00000013 | nop\nend limit\n"));
+        assertEquals("equal", describe(compare(RiscvCpu.create(Kind.SINGLE, null), t), t));
+        CpuComparison.Result result = compare(RiscvCpu.create(Kind.SINGLE, Fault.STORE_WRITES_REGISTER), t);
+        assertEquals("1 sw x0, 516(x0): x4 0 204", describe(result, t));
+    }
+
+    /** Only the program counter moves, so nothing tells a pipeline from a CPU that does not jump. */
+    public void testJumpWithoutAnyChange() throws Exception {
+        CpuTrace t = new CpuTrace(new StringReader("RV32I trace 1\n"
+                + "word 00000000 00000863\n"
+                + "word 00000004 00000013\n"
+                + "word 00000008 00000013\n"
+                + "word 0000000c 00000013\n"
+                + "word 00000010 0000006f\n"
+                + "step 00000000 00000863 | beq x0, x0, 0x10\n"
+                + "step 00000010 0000006f | jal x0, 0x10\n"
+                + "end loop\n"));
+        for (Kind k : Kind.values())
+            assertEquals(k.name(), "equal", describe(compare(RiscvCpu.create(k, null), t), t));
+        CpuComparison.Result unsure = compare(RiscvCpu.create(Kind.SINGLE, Fault.BRANCH_NEVER), t);
+        assertEquals("equal", describe(unsure, t));
+        assertTrue("the panel must say that a jump can stay unseen", unsure.isPcAhead());
+        assertEquals("1 beq x0, x0, 0x10: pc 10 14", describe(compare(RiscvCpu.create(Kind.SINGLE, Fault.BRANCH_OFFSET), t), t));
+    }
+
+    /** A jump to the next instruction also throws instructions away in a pipeline. */
+    public void testJumpToNextInstruction() throws Exception {
+        CpuTrace t = new CpuTrace(new StringReader("RV32I trace 1\n"
+                + "word 00000000 00000013\n"
+                + "word 00000004 20002623\n"
+                + "word 00000008 20002623\n"
+                + "word 0000000c 004000ef\n"
+                + "word 00000010 00111463\n"
+                + "word 00000014 00000013\n"
+                + "word 00000018 00000013\n"
+                + "word 0000001c 00000013\n"
+                + "word 00000020 008000ef\n"
+                + "word 00000024 00000013\n"
+                + "word 00000028 ffd00113\n"
+                + "word 0000002c 20002c23\n"
+                + "word 00000030 20502a23\n"
+                + "word 00000034 0000006f\n"
+                + "step 00000000 00000013 | nop\n"
+                + "step 00000004 20002623 m4[0000020c]=00000000 | sw 0,524\n"
+                + "step 00000008 20002623 m4[0000020c]=00000000 | sw 0,524\n"
+                + "step 0000000c 004000ef x1=00000010 | jal 1,4\n"
+                + "step 00000010 00111463 | b 1,2,1,8\n"
+                + "step 00000018 00000013 | nop\n"
+                + "step 0000001c 00000013 | nop\n"
+                + "step 00000020 008000ef x1=00000024 | jal 1,8\n"
+                + "step 00000028 ffd00113 x2=fffffffd | addi 2,0,-3\n"
+                + "step 0000002c 20002c23 m4[00000218]=00000000 | sw 0,536\n"
+                + "step 00000030 20502a23 m4[00000214]=00000000 | sw 5,532\n"
+                + "step 00000034 0000006f | jal 0,0\n"
+                + "end loop\n"));
+        for (Kind k : Kind.values())
+            assertEquals(k.name(), "equal", describe(compare(RiscvCpu.create(k, null), t), t));
+    }
 }

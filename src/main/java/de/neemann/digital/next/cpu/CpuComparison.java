@@ -36,6 +36,8 @@ public final class CpuComparison {
     private static final int LOOK_AFTER = 24;
     /** In a pipeline a store is missing when the registers are this many instructions further. */
     private static final int PIPELINE_DEPTH = 8;
+    /** Half cycles that a jump takes in a pipeline, with the instructions that are thrown away. */
+    private static final int SLOWEST_IN_PIPELINE = 10;
     private static final long TIME_LIMIT_MS = 20000;
     private static final long WORD = 0xffffffffL;
 
@@ -213,6 +215,9 @@ public final class CpuComparison {
     /** At least once. A store and a register can change in different stages, so the last change alone does not tell it. */
     private boolean pcWasEarly;
     private long lastPc;
+    /** The program counter was at the correct address shortly after its difference, as in a pipeline that throws instructions away. */
+    private boolean cameBack;
+    private int pcAfterDifference;
     private int pcScale = 1;
     private final int[] arrival;
 
@@ -289,8 +294,8 @@ public final class CpuComparison {
             comparePc();
             findMissing();
 
-            if (firstDifference >= 0 && waitForPipeline == 0 && now > firstDifference + (seesOnlyPc() ? STUCK : LOOK_BACK))
-                return finish(earliest());
+            if (firstDifference >= 0 && waitForPipeline == 0 && now > firstDifference + patience())
+                return finish(isPcDoubtful() ? new Result(Kind.EQUAL, steps.size() - 1) : earliest());
             if (firstDifference < 0 && isComplete() && (!trace.endsInLoop() || now > lastProgress + LOOK_AFTER))
                 return finish(new Result(Kind.EQUAL, steps.size() - 1));
             if (firstDifference < 0 && !isComplete() && now > lastProgress + STUCK)
@@ -363,7 +368,7 @@ public final class CpuComparison {
                 if (c != null && c.place == r && c.value == value) {
                     nextRegister++;
                     learn(c);
-                    leadKnown |= nextAddress(c.step) == behind(c.step);
+                    leadKnown |= nextAddress(c.step) == behind(c.step) && !steps.get(c.step).isJump();
                 } else if (c != null || !isPastEnd())
                     registerResult = difference(Kind.REGISTER, c, r, value);
             }
@@ -392,14 +397,40 @@ public final class CpuComparison {
         touched.clear();
     }
 
-    /** The trace stops in the middle of the program. The CPU can already run the instructions after it. */
+    /**
+     * The trace stops in the middle of the program. The CPU can already run the instructions after it. It is never
+     * there before it had a clock cycle for each instruction. As long as the lead is not known, the program counter
+     * must be at the end of the trace, or a jump has confused it.
+     */
     private boolean isPastEnd() {
-        return !trace.endsInLoop() && (pipeline || !leadKnown || pcWasEarly && pcStep == steps.size() - 1);
+        if (trace.endsInLoop() || now < 2 * steps.size())
+            return false;
+        return pipeline || !leadKnown && pcResult != null || (!leadKnown || pcWasEarly) && pcStep == steps.size() - 1;
     }
 
     /** As long as the lead is not known, a jump in a pipeline looks like a wrong program counter. */
     private boolean seesOnlyPc() {
         return !leadKnown && registerResult == null && memoryResult == null;
+    }
+
+    /** Half cycles to wait after the first difference. If it can be a pipeline, its next correct change must have the time to come. */
+    private int patience() {
+        if (!seesOnlyPc())
+            return LOOK_BACK;
+        int next = pcStep;
+        if (nextRegister < registerChanges.size())
+            next = Math.max(next, registerChanges.get(nextRegister).step);
+        if (nextMemory < memoryChanges.size())
+            next = Math.max(next, memoryChanges.get(nextMemory).step);
+        return STUCK + (next - pcStep) * SLOWEST_IN_PIPELINE;
+    }
+
+    /** All changes are correct, and none of them tells if the CPU did not jump or if it only fetched ahead. */
+    private boolean isPcDoubtful() {
+        if (!seesOnlyPc() || !cameBack || !hasAllChanges())
+            return false;
+        pcWasEarly = true;
+        return true;
     }
 
     /** A correct change shows how the program counter of this CPU relates to the instruction that runs. */
@@ -522,9 +553,14 @@ public final class CpuComparison {
 
     private void comparePc() {
         long raw = parts.getPc();
-        if (raw == lastPc || pipeline || pcResult != null)
+        if (raw == lastPc || pipeline)
             return;
         lastPc = raw;
+        if (pcResult != null) {
+            if (pcAfterDifference++ < PIPELINE_DEPTH)
+                cameBack |= raw * pcScale == (pcResult.expected & pcMask());
+            return;
+        }
         if (pcStep == steps.size() - 1)
             return;
         long pc = raw * pcScale;
@@ -604,10 +640,14 @@ public final class CpuComparison {
     }
 
     private boolean isComplete() {
+        return hasAllChanges() && (pipeline || pcStep == steps.size() - 1);
+    }
+
+    private boolean hasAllChanges() {
         int m = nextMemory;
         while (m < memoryChanges.size() && memoryChanges.get(m).optional)
             m++;
-        return nextRegister == registerChanges.size() && m == memoryChanges.size() && (pipeline || pcStep == steps.size() - 1);
+        return nextRegister == registerChanges.size() && m == memoryChanges.size();
     }
 
     private void stuck() {
