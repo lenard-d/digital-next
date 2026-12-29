@@ -128,6 +128,49 @@ public class SidecarTest extends TestCase {
         assertTrue(Files.readString(file.toPath()).contains("<fsm>"));
     }
 
+    /** A sync client can restore the old modification time, and the size can stay the same. */
+    public void testExternalChangeWithSameSizeAndTimeIsFound() throws Exception {
+        File dir = Files.createTempDirectory("dn-autosave").toFile();
+        File dig = new File(dir, "a.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 100));
+        call("doc.save", p("docId", doc, "path", dig.getPath()));
+
+        // Without own changes the document shows the new content.
+        replaceSilently(dig, "And", "XOr");
+        JSONObject s = call("doc.refresh", p("docId", doc));
+        assertEquals("XOr", s.getJSONArray("elements").getJSONObject(0).getString("name"));
+
+        // With own changes auto save keeps the new content.
+        call("doc.insertElement", p("docId", doc, "name", "Not", "x", 200, "y", 100));
+        String external = replaceSilently(dig, "XOr", "And");
+        assertTrue(call("doc.save", p("docId", doc, "path", dig.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertEquals(external, Files.readString(dig.toPath()));
+
+        File fsmFile = new File(dir, "a.fsm");
+        int fsm = call("fsm.new", p()).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 0, "y", 0, "name", "One"));
+        call("fsm.save", p("fsmId", fsm, "path", fsmFile.getPath()));
+        fsm = call("fsm.open", p("path", fsmFile.getPath())).getInt("fsmId");
+        call("fsm.edit", p("fsmId", fsm, "op", "addState", "x", 100, "y", 0));
+        external = replaceSilently(fsmFile, "One", "Two");
+        assertTrue(call("fsm.save", p("fsmId", fsm, "path", fsmFile.getPath(), "ifUnchanged", true)).optBoolean("conflict"));
+        assertEquals(external, Files.readString(fsmFile.toPath()));
+
+        assertEquals("no temporary files stay behind", 2, dir.listFiles().length);
+    }
+
+    /** Changes a file as another program would, but keeps its size and modification time. */
+    private static String replaceSilently(File file, String from, String to) throws Exception {
+        String text = Files.readString(file.toPath());
+        assertTrue(text.contains(from) && from.length() == to.length());
+        long time = file.lastModified();
+        text = text.replace(from, to);
+        Files.writeString(file.toPath(), text);
+        assertTrue(file.setLastModified(time));
+        return text;
+    }
+
     /** Saving a subcircuit does not reset a running simulation in another tab; the tab updates after it stops. */
     public void testSaveKeepsOtherSimulationRunning() throws Exception {
         File dir = Files.createTempDirectory("dn-autosave").toFile();
