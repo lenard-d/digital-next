@@ -876,12 +876,12 @@ public final class Simulation implements StatusInterface {
         }
     }
 
-    private JSONObject wireValue(int index) {
-        ObservableValue value = circuit.getWires().get(index).getValue();
+    private JSONObject wireValue(int index) throws PinException {
+        Wire wire = circuit.getWires().get(index);
         synchronized (model) {
             if (readings == null)
                 readings = new WireReading(circuit, model);
-            return readings.read(value);
+            return readings.read(wire);
         }
     }
 

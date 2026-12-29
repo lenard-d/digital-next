@@ -28,6 +28,9 @@ test('read a changing wire with the mouse and keyboard', async ({}, info) => {
     await expect(reading).toBeVisible()
     await probe.press('ArrowRight')
     await expect(probe).toHaveAttribute('aria-valuenow', '2')
+    // the mouse wins again as soon as it moves
+    await win.mouse.move(input.x, input.y + 24)
+    await expect(reading.locator('strong')).toHaveText('A · 1 bit')
     await command(app, 'simStop')
     await expect(reading).toHaveCount(0)
   } finally {

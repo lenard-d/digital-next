@@ -18,12 +18,16 @@ export function WireProbe({ docId, sim, pointer, size, view }: Props) {
   const { wires } = sim
   const [keyboard, setKeyboard] = useState<number | null>(null)
   const hover = useMemo(() => pointer ? hitWire(wires, pointer, 5 / view.scale) : -1, [wires, pointer, view.scale])
+  // The mouse takes over again when it moves. Otherwise it points at one wire and reads another.
+  useEffect(() => {
+    if (pointer) setKeyboard(null)
+  }, [pointer])
   const index = keyboard ?? hover
   const wire = wires[index]
   const last = wires.length - 1
   const onKey = (e: React.KeyboardEvent<SVGGElement>) => {
-    if (keyboard === null) return
-    const keys = new Map([['ArrowLeft', keyboard - 1], ['ArrowRight', keyboard + 1], ['Home', 0], ['End', last]])
+    const from = Math.max(0, index)
+    const keys = new Map([['ArrowLeft', from - 1], ['ArrowRight', from + 1], ['Home', 0], ['End', last]])
     const next = keys.get(e.key)
     if (next === undefined) return
     e.preventDefault()
