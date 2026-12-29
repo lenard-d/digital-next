@@ -53,9 +53,10 @@ function MemoryView({ docId, element }: { docId: number; element: number }): Rea
     else body.current?.scrollTo(0, 0)
   }, [mem?.offset, address])
 
-  // A disabled button loses the focus. Keep it in the sheet, so that Escape still works.
+  // A disabled button loses the focus, now or in the next frame. Keep it in the sheet, so that Escape still works.
   useEffect(() => {
-    if (document.activeElement === document.body) sheet.current?.focus()
+    const focused = document.activeElement
+    if (focused === document.body || focused?.matches(':disabled')) sheet.current?.focus()
   }, [offset])
 
   function show(target: number | null, start: number): void {
