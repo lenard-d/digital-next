@@ -67,6 +67,8 @@ public final class DocumentSession {
     private final ArrayList<File> savedDuringSimulation = new ArrayList<>();
     /** The circuit as it was on disk when it was opened; null for a new circuit. Never modified. */
     private Circuit opened;
+    /** The version that last removed or reordered parts. */
+    private int numbering;
 
     /**
      * Creates a new document session
@@ -211,6 +213,22 @@ public final class DocumentSession {
     }
 
     /**
+     * Requests name parts by their index. An index from a version before this one can mean another part.
+     *
+     * @return the version that last removed or reordered parts
+     */
+    public int getNumbering() {
+        return numbering;
+    }
+
+    /**
+     * Must be called after each change that removes or reorders parts.
+     */
+    void partsRenumbered() {
+        numbering = version;
+    }
+
+    /**
      * @return true if the circuit was opened from a file and has changed since.
      * Auto save writes changes at once, so this is the way back to the opened version.
      */
@@ -247,6 +265,7 @@ public final class DocumentSession {
                 return label;
             }
         });
+        partsRenumbered();
     }
 
     /**
@@ -258,6 +277,7 @@ public final class DocumentSession {
         if (undo.undoAvailable()) {
             undo.undo();
             version++;
+            partsRenumbered();
         }
     }
 
@@ -270,6 +290,7 @@ public final class DocumentSession {
         if (undo.redoAvailable()) {
             undo.redo();
             version++;
+            partsRenumbered();
         }
     }
 
@@ -329,6 +350,7 @@ public final class DocumentSession {
         opened = c.createDeepCopy();
         undo.setInitial(c);
         version++;
+        partsRenumbered();
         return true;
     }
 
@@ -529,6 +551,7 @@ public final class DocumentSession {
         if (sel.isEmpty())
             return;
         modify(new LabeledModification(Lang.get("mod_deletedSelection"), sel::delete));
+        partsRenumbered();
     }
 
     /**
