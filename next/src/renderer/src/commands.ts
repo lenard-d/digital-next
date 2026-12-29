@@ -14,6 +14,7 @@ import { sendTypedText } from './textDraft'
 import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
+import { blockedByNote } from './notes/NoteEditor'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
 import { trackEdit } from './tabEdits'
 import { setAutoSave } from './shell/autoSave'
@@ -31,7 +32,8 @@ let menuCommandsDone = 0
  * UI tests wait for this count, so they do not read the state too early.
  */
 export function runMenuCommand(id: string, arg?: unknown): void {
-  runCommand(id, arg)
+  // The dialog owns an unapplied draft. Menu actions must not switch documents or modes.
+  if (!blockedByNote()) runCommand(id, arg)
   void settled().then(() => menuCommandsDone++)
 }
 export const menuCommandsDoneCount = (): number => menuCommandsDone

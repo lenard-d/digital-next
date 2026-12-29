@@ -26,7 +26,10 @@ export type ElementInfo = {
 
 export type WireInfo = { x1: number; y1: number; x2: number; y2: number; k: string; svg?: string }
 
+export type Note = { x: number; y: number; text: string; arrow?: { x: number; y: number } }
+
 export type Snapshot = {
+  notes: Note[] | null
   docId: number
   /** The version that last removed or reordered parts. An index from an older version can mean another part. */
   numbering: number
