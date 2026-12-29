@@ -58,6 +58,28 @@ public class SidecarTest extends TestCase {
         return o;
     }
 
+    public void testReplacementAfterUndoNeedsSave() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-undo").toFile(), "a.dig");
+        int doc = call("doc.new", p()).getInt("docId");
+        JSONObject target = p("docId", doc);
+        JSONObject save = p("docId", doc, "path", file.getPath());
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 100, "y", 100));
+        call("doc.save", save);
+        assertTrue(call("doc.undo", target).getBoolean("modified"));
+        assertFalse(call("doc.redo", target).getBoolean("modified"));
+        call("doc.undo", target);
+        assertTrue(call("doc.insertElement", p("docId", doc, "name", "Or", "x", 100, "y", 100))
+                .getBoolean("modified"));
+        assertFalse(call("doc.save", save.put("ifUnchanged", true)).getBoolean("modified"));
+        call("doc.insertElement", p("docId", doc, "name", "And", "x", 200, "y", 100));
+        call("doc.undo", target);
+        call("doc.insertElement", p("docId", doc, "name", "Not", "x", 200, "y", 100));
+        assertFalse(call("doc.undo", target).getBoolean("modified"));
+        call("doc.close", target);
+        JSONObject reopened = call("doc.open", p("path", file.getPath()));
+        assertEquals("Or", reopened.getJSONArray("elements").getJSONObject(0).getString("name"));
+    }
+
     /**
      * Auto save sends "ifUnchanged": a file changed or deleted by another program is not
      * overwritten. A manual save still overwrites it. No temporary file stays behind.
