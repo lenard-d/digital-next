@@ -23,10 +23,10 @@ import java.util.Set;
 
 /**
  * A circuit with one kind of gate and at most two inputs per gate has the truth table
- * it was created from, and contains no other gates.
+ * it was created from, and contains no other gates. Negations are gates with connected inputs.
  */
 public class TwoInputGatesTest extends TestCase {
-    private static final Set<String> NO_GATES = Set.of("In", "Out", "Const", "Not");
+    private static final Set<String> NO_GATES = Set.of("In", "Out", "Const");
     private final ElementLibrary library = new ElementLibrary();
     private final ShapeFactory shapeFactory = new ShapeFactory(library);
 
@@ -53,6 +53,37 @@ public class TwoInputGatesTest extends TestCase {
             }
     }
 
+    /** A function that is one input needs no gate, its negation one gate, a constant no gate and no input. */
+    public void testSimplestFunctions() throws Exception {
+        assertEquals(0, gates(0b11110000, "nandTwo"));
+        assertEquals(1, gates(0b00001111, "nandTwo"));
+        assertEquals(1, gates(0b00001111, "norTwo"));
+        assertEquals(0, gates(0b11111111, "nandTwo"));
+        assertEquals(0, gates(0b00000000, "norTwo"));
+    }
+
+    private int gates(int function, String mode) throws Exception {
+        TruthTable tt = table(3, 1);
+        for (int row = 0; row < 8; row++)
+            tt.setValue(row, 3, (function >> row) & 1);
+        int gates = 0;
+        for (VisualElement ve : Features.synthesize(tt, shapeFactory, mode).getElements())
+            if (!NO_GATES.contains(ve.getElementName()))
+                gates++;
+        return gates;
+    }
+
+    /** The buttons without an input limit do not create Not gates either. */
+    public void testNoNotGatesWithoutInputLimit() throws Exception {
+        for (int f = 0; f < 256; f++) {
+            TruthTable tt = table(3, 1);
+            for (int row = 0; row < 8; row++)
+                tt.setValue(row, 3, (f >> row) & 1);
+            check(tt, "nand", "NAnd", "function " + f);
+            check(tt, "nor", "NOr", "function " + f);
+        }
+    }
+
     private static TruthTable table(int inputs, int outputs) {
         TruthTable tt = new TruthTable();
         for (int i = 0; i < inputs; i++)
@@ -71,7 +102,7 @@ public class TwoInputGatesTest extends TestCase {
         String message = mode + ", " + name;
         Circuit circuit = Features.synthesize(expected, shapeFactory, mode);
         for (VisualElement ve : circuit.getElements()) {
-            if (ve.equalsDescription(de.neemann.digital.core.basic.NAnd.DESCRIPTION) || ve.equalsDescription(de.neemann.digital.core.basic.NOr.DESCRIPTION))
+            if (ve.getElementName().equals(gate) && mode.endsWith("Two"))
                 assertEquals(message, 2, (int) ve.getElementAttributes().get(Keys.INPUT_COUNT));
             assertTrue(message + ": " + ve.getElementName(), ve.getElementName().equals(gate) || NO_GATES.contains(ve.getElementName()));
         }

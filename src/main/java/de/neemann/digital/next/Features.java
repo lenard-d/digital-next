@@ -446,18 +446,24 @@ public final class Features {
         ExpressionListenerStore store = new ExpressionListenerStore(null);
         new ExpressionCreator(tt).create(store);
         ExpressionModifier[] mods;
+        // "NAND only" means it: a negation is a gate with both inputs connected, not a Not gate
+        ElementTypeDescription inverter = null;
         switch (mode) {
             case "nand":
                 mods = new ExpressionModifier[]{new NAnd()};
+                inverter = de.neemann.digital.core.basic.NAnd.DESCRIPTION;
                 break;
             case "nor":
                 mods = new ExpressionModifier[]{new NOr()};
+                inverter = de.neemann.digital.core.basic.NOr.DESCRIPTION;
                 break;
             case "nandTwo":
                 mods = new ExpressionModifier[]{new NInputs(2), new NAnd()};
+                inverter = de.neemann.digital.core.basic.NAnd.DESCRIPTION;
                 break;
             case "norTwo":
                 mods = new ExpressionModifier[]{new NInputs(2), new NOr()};
+                inverter = de.neemann.digital.core.basic.NOr.DESCRIPTION;
                 break;
             case "two":
                 mods = new ExpressionModifier[]{new NInputs(2)};
@@ -472,6 +478,7 @@ public final class Features {
         CircuitBuilder builder = new CircuitBuilder(shapeFactory, tt.getVars())
                 .setUseJK(jk)
                 .setUseLUTs(mode.equals("lut"))
+                .setInverterGate(inverter)
                 .setModelAnalyzerInfo(tt.getModelAnalyzerInfo());
         new BuilderExpressionCreator(builder, mods).setUseJKOptimizer(jk).create(store);
         return builder.createCircuit();
