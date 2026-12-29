@@ -5,18 +5,23 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.analyse.ModelAnalyser;
+import de.neemann.digital.analyse.parser.ParseException;
+import de.neemann.digital.draw.elements.Circuit;
+import de.neemann.digital.draw.library.ElementLibrary;
+import de.neemann.digital.draw.model.ModelCreator;
+import de.neemann.digital.draw.shapes.ShapeFactory;
+import de.neemann.digital.fsm.FSM;
+import de.neemann.digital.fsm.State;
+import de.neemann.digital.fsm.Transition;
 import de.neemann.digital.integration.Resources;
 import de.neemann.digital.lang.Lang;
 import junit.framework.TestCase;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -30,46 +35,14 @@ import java.util.regex.Pattern;
  * calculated here, without Digital's parser.
  */
 public class EquationsTest extends TestCase {
-    private ByteArrayOutputStream out;
-    private Sidecar sidecar;
-    private long id;
-
     /** Inputs and outputs that are 1. */
     private interface Row extends Predicate<String> {
     }
 
-    @Override
-    protected void setUp() {
-        out = new ByteArrayOutputStream();
-        sidecar = new Sidecar(new Protocol(new PrintStream(out, true)));
-    }
-
-    private JSONObject send(String method, Object... kv) {
-        out.reset();
-        JSONObject params = new JSONObject();
-        for (int i = 0; i < kv.length; i += 2)
-            params.put((String) kv[i], kv[i + 1]);
-        long reqId = ++id;
-        sidecar.handle(new JSONObject().put("id", reqId).put("method", method).put("params", params).toString());
-        for (String line : out.toString(StandardCharsets.UTF_8).split("\n")) {
-            JSONObject o = new JSONObject(line);
-            if (o.optLong("id", -1) == reqId)
-                return o;
-        }
-        throw new AssertionError("no response for " + method);
-    }
-
-    private JSONObject call(String method, Object... kv) {
-        JSONObject o = send(method, kv);
-        assertFalse(Arrays.toString(kv) + ": " + o.opt("error"), o.has("error"));
-        return o.optJSONObject("result");
-    }
-
-    private JSONObject table(String text) {
-        int doc = call("expr.createCircuit", "text", text).getInt("docId");
-        JSONObject table = call("analyse.run", "docId", doc);
-        call("doc.close", "docId", doc);
-        return table;
+    private static JSONObject table(String text) throws Exception {
+        ElementLibrary library = new ElementLibrary();
+        Circuit circuit = Equations.createCircuit(text, new ShapeFactory(library));
+        return Features.describeTable(new ModelAnalyser(new ModelCreator(circuit, library).createModel(false)).analyse());
     }
 
     private static void checkNames(String text, String expected, JSONArray names) {
@@ -93,21 +66,29 @@ public class EquationsTest extends TestCase {
         }
     }
 
-    private void check(String text, String inputs, Map<String, Predicate<Row>> expected) {
+    private static void check(String text, String inputs, Map<String, Predicate<Row>> expected) throws Exception {
         check(text, table(text), inputs, expected);
     }
 
-    private void check(String text, String inputs, String output, Predicate<Row> expected) {
+    private static void check(String text, String inputs, String output, Predicate<Row> expected) throws Exception {
         check(text, inputs, new TreeMap<>(Map.of(output, expected)));
     }
 
-    private void checkError(String text, String key, Object... args) {
-        JSONObject o = send("expr.createCircuit", "text", text);
-        assertTrue(text + " creates a circuit", o.has("error"));
-        assertEquals(text, Lang.get(key, args), o.getJSONObject("error").getString("message"));
+    private static String error(String text) throws Exception {
+        try {
+            Equations.createCircuit(text, new ShapeFactory(new ElementLibrary()));
+        } catch (ParseException e) {
+            return e.getMessage();
+        }
+        fail(text + " creates a circuit");
+        return null;
     }
 
-    public void testNameOfOutput() {
+    private static void checkError(String text, String key, Object... args) throws Exception {
+        assertEquals(text, Lang.get(key, args), error(text));
+    }
+
+    public void testNameOfOutput() throws Exception {
         Predicate<Row> f = r -> r.test("A") && r.test("B") || !r.test("C");
         for (String text : new String[]{"Y = A B + !C", "Y=A B+!C", "  Y  =  A B + !C ", "Y\t=\nA*B + ~C", "let Y = A B + !C", "A B + !C", "Y = (A B + !C)"})
             check(text, "A B C", "Y", f);
@@ -119,7 +100,7 @@ public class EquationsTest extends TestCase {
         check("Y A", "A Y", "Y0", r -> r.test("A") && r.test("Y"));
     }
 
-    public void testSeveralOutputs() {
+    public void testSeveralOutputs() throws Exception {
         Map<String, Predicate<Row>> half = new TreeMap<>(Map.of(
                 "S", r -> r.test("A") ^ r.test("B"),
                 "C", r -> r.test("A") && r.test("B")));
@@ -130,7 +111,7 @@ public class EquationsTest extends TestCase {
     }
 
     /** An output used in another equation is that output, and not a second input with its name. */
-    public void testOutputInAnotherEquation() {
+    public void testOutputInAnotherEquation() throws Exception {
         Map<String, Predicate<Row>> full = new TreeMap<>(Map.of(
                 "P", r -> r.test("A") ^ r.test("B"),
                 "S", r -> r.test("A") ^ r.test("B") ^ r.test("C"),
@@ -142,7 +123,7 @@ public class EquationsTest extends TestCase {
             check(text, "A B C", full);
     }
 
-    public void testComparison() {
+    public void testComparison() throws Exception {
         Predicate<Row> equal = r -> r.test("A") == r.test("B");
         check("(A = B)", "A B", "Y", equal);
         check("Y = (A = B)", "A B", "Y", equal);
@@ -153,7 +134,7 @@ public class EquationsTest extends TestCase {
         check("Y = (A = (B = C))", "A B C", "Y", r -> r.test("A") == (r.test("B") == r.test("C")));
     }
 
-    public void testNotClear() {
+    public void testNotClear() throws Exception {
         // the last one but one is what remains of two pasted lines without a comma
         for (String text : new String[]{"Y = A = B", "Y == A", "A B = C", "!Y = A", "Y' = A", "A + B = Y", "Z_1^n = A", "S = A ^ B C = A B", "(A) = B"})
             checkError(text, "err_comparisonNeedsParentheses");
@@ -162,7 +143,7 @@ public class EquationsTest extends TestCase {
         checkError("Q = !(R + P), P = !(S + Q)", "err_outputDependsOnItself_N", "Q");
         checkError("let U=A let V=B", "err_parserUnexpectedToken_N", "let");
         for (String text : new String[]{"Y =", "= A", "Y = A,", ", Y = A", "let = A", "Y = (A", "Y = A)", "Y_{1} = A", "Ä = B"})
-            assertTrue(text, send("expr.createCircuit", "text", text).has("error"));
+            error(text);
     }
 
     private static String read(String path) throws Exception {
@@ -216,13 +197,13 @@ public class EquationsTest extends TestCase {
         checkCondition("A = 1 & B = 0", "Y=1, Z=0", r -> r.test("A") && !r.test("B"));
     }
 
-    private void checkCondition(String condition, String values, Predicate<Row> expected) {
-        int fsm = call("fsm.new").getInt("fsmId");
-        call("fsm.edit", "fsmId", fsm, "op", "addState", "x", 0, "y", 0);
-        call("fsm.edit", "fsmId", fsm, "op", "addState", "x", 300, "y", 0);
-        call("fsm.edit", "fsmId", fsm, "op", "updateState", "index", 0, "values", values);
-        call("fsm.edit", "fsmId", fsm, "op", "addTransition", "from", 0, "to", 1, "condition", condition);
-        JSONObject table = call("fsm.table", "fsmId", fsm);
+    private static void checkCondition(String condition, String values, Predicate<Row> expected) throws Exception {
+        FSM fsm = new FSM();
+        State from = new State("a").setNumber(0).setValues(values);
+        State to = new State("b").setNumber(1);
+        Transition transition = new Transition(from, to, condition);
+        fsm.add(from).add(to).add(transition);
+        JSONObject table = Features.describeTable(fsm.createTruthTable("Z"));
         String state = table.getJSONArray("inputs").getString(0);
         check(condition, table, "A B " + state, new TreeMap<>(Map.of(
                 table.getJSONArray("outputs").getString(0), r -> r.test(state) || expected.test(r),
@@ -303,7 +284,7 @@ public class EquationsTest extends TestCase {
         }
     }
 
-    public void testRandomEquations() {
+    public void testRandomEquations() throws Exception {
         for (int seed = 0; seed < 300; seed++) {
             Generator g = new Generator(seed);
             for (int i = 0; i <= seed % 3; i++) {
