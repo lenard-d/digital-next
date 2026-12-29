@@ -30,9 +30,7 @@ export function MemoryFiles({ target, children }: { target?: Target; children: R
   const [busy, setBusy] = useState(false)
   const [orderFor, setOrderFor] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const latest = useRef(target)
   useLayoutEffect(() => {
-    latest.current = target
     setOrderFor(null)
     setError('')
   }, [target?.revision])
@@ -41,8 +39,12 @@ export function MemoryFiles({ target, children }: { target?: Target; children: R
   // Leaving the text field submits an edit. Wait for its version before opening a file dialog.
   function choose(save: boolean): void {
     void settled().then(() => {
-      const part = latest.current
-      if (part && field.current) run(transfer(part, save))
+      // The inspector refresh can arrive after the edit has updated the document.
+      const doc = activeDoc()
+      if (!field.current || !target || !doc) return
+      const part = { ...target, revision: doc.snapshot.version }
+      if (!current(part)) return toast(t('memoryChanged'), 'error')
+      run(transfer(part, save))
     })
   }
 
