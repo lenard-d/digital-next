@@ -46,7 +46,8 @@ export function TestPanel({ doc }: { doc: DocState }): React.JSX.Element {
               <span className="badge-dot" aria-hidden />
               <span className="name">{c.name}</span>
               <span className="muted">
-                {c.passed ? t('testPassed') : t('testErrors', c.failed)} · {t('testRows', c.total)}
+                {/* A test that did not run has no numbers; the error below says why. */}
+                {c.error && c.total === 0 ? t('testFailed') : `${c.passed ? t('testPassed') : t('testErrors', c.failed)} · ${t('testRows', c.total)}`}
               </span>
             </button>
             {c.error && <p className="test-error">{c.error}</p>}

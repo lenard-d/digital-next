@@ -1,4 +1,5 @@
 import { core, CoreError, dn } from './api'
+import { folderOf } from './folder'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { CpuRun, LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
@@ -63,8 +64,11 @@ export async function extractSubcircuit(d: DocState, name: string): Promise<bool
 }
 
 export async function newDoc(): Promise<void> {
-  const s = await core<Snapshot>('doc.new')
+  // As in the original: a new circuit can use the circuits next to the open one.
+  const folder = folderOf(activeDoc())
+  const s = await core<Snapshot>('doc.new', { folder })
   useStore.getState().addDoc(s)
+  useStore.getState().setDoc(s.docId, () => ({ folder }))
   useStore.setState({ panelOpen: false })
   await loadLibrary(s.docId)
 }
@@ -150,7 +154,7 @@ export async function save(d: DocState | undefined = activeDoc(), as = false): P
   if (!d) return false
   let path = d.snapshot.file
   if (!path || as) {
-    path = (await dn.saveDialog({ defaultPath: d.snapshot.file ?? `${t('untitled')}.dig` })) as string | null
+    path = (await dn.saveDialog({ defaultPath: d.snapshot.file ?? `${d.folder ?? ''}${t('untitled')}.dig` })) as string | null
     if (!path) return false
     if (!path.toLowerCase().endsWith('.dig')) path += '.dig'
   }
@@ -159,7 +163,8 @@ export async function save(d: DocState | undefined = activeDoc(), as = false): P
   applySaved(s)
   await dn.addRecent(path)
   toast(t('savedTo', fileName(path)))
-  if (as) await loadLibrary(d.id)
+  // A new file is a new part, and another folder has other parts.
+  if (path !== d.snapshot.file) await loadLibrary(d.id)
   return true
 }
 
