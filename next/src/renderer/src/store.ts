@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Fsm, TruthTableResult, Display, FolderTestFile, ElementInfo, IoDevice, LibNode, SimFrame, Snapshot, TestResults, WireInfo } from './protocol'
+import type { CpuPlace, Fsm, TruthTableResult, Display, FolderTestFile, ElementInfo, IoDevice, LibNode, SimFrame, Snapshot, TestResults, WireInfo } from './protocol'
 import type { CpuCheck } from './cpu/comparison'
 import { circuitBox, type View } from './canvas/geometry'
 import { appendValues, clearValues, resetValues } from './panels/values'
@@ -34,6 +34,10 @@ export type SimState = {
   io?: IoDevice[]
   displays?: Record<number, Display>
   gifFrames?: number
+  /** Where the difference is, if this run shows one of a CPU comparison. */
+  cpuPlace?: CpuPlace
+  /** Its parts are marked until the next click or step. */
+  marked: Selection
 }
 
 export type DocState = {
@@ -232,6 +236,9 @@ export function applyFrame(f: SimFrame): void {
       wk: f.wk ?? wires.map((w) => w.k),
       io: f.io ?? prev?.io,
       gifFrames: f.gifFrames,
+      cpuPlace: f.cpuPlace ?? prev?.cpuPlace,
+      // Each step records a row.
+      marked: f.cpuPlace ? { elements: f.cpuPlace.elements, wires: [] } : f.rows ? EMPTY_SEL : (prev?.marked ?? EMPTY_SEL),
       displays: f.displays ? { ...(prev?.displays ?? {}), ...Object.fromEntries(f.displays.map((x) => [x.id, x])) } : prev?.displays,
     },
   }))

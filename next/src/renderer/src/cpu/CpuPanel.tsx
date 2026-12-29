@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fileName, run } from '../actions'
 import { core } from '../api'
 import { t, type StringKey } from '../../../shared/i18n'
-import type { CpuDifference, CpuPart, CpuProblem, CpuRole, CpuStep } from '../protocol'
+import type { CpuDifference, CpuPart, CpuPlace, CpuProblem, CpuRole, CpuStep } from '../protocol'
 import type { DocState } from '../store'
 import { choosePart, chooseProgram, chooseTraceFile, compareCpu, findParts, showDifference, type CpuProgram } from './comparison'
 
@@ -122,7 +122,7 @@ export function CpuPanel({ doc }: { doc: DocState }): React.JSX.Element {
             ) : result.kind === 'equal' ? (
               <p className="cpu-sentence ok">{t('cpuEqual', result.steps, programName(result.of))}</p>
             ) : (
-              <Difference result={result} onShow={sim || stale ? undefined : () => run(showDifference({ ...result, of: result.of }))} shown={!!sim} />
+              <Difference result={result} onShow={sim || stale ? undefined : () => run(showDifference(id, { ...result, of: result.of }))} shown={sim?.cpuPlace} />
             )}
             {'kind' in result && result.kind === 'stuck' && <p className="muted">{t('cpuStuckHint')}</p>}
             {'kind' in result && result.pipeline && <p className="muted">{t(result.kind === 'equal' ? 'cpuPipelineEqual' : 'cpuPipeline')}</p>}
@@ -147,12 +147,12 @@ function problem({ problem: code, args }: CpuProblem): string {
   return code in PROBLEMS ? t(PROBLEMS[code], ...args) : code
 }
 
-function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown: boolean; onShow?: () => void }): React.JSX.Element {
+function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown?: CpuPlace; onShow?: () => void }): React.JSX.Element {
   const step = r.context[r.context.length - 1]
   const wrong = useRef<HTMLTableRowElement>(null)
   useEffect(() => {
     void wrong.current?.scrollIntoView({ block: 'nearest' })
-  }, [r])
+  }, [r, shown])
   return (
     <>
       <p className="cpu-sentence fail">
@@ -169,7 +169,12 @@ function Difference({ result: r, shown, onShow }: { result: CpuDifference; shown
           {t('cpuShow')}
         </button>
       )}
-      {shown && <p className="muted">{t('cpuShown')}</p>}
+      {shown && (
+        <>
+          <p>{where(r, shown)}</p>
+          {r.kind !== 'stuck' && <p className="muted">{t(r.missing ? 'cpuShownMissing' : isLateJump(r) ? 'cpuShownJump' : 'cpuShown')}</p>}
+        </>
+      )}
       <table className="data-table">
         <thead>
           <tr>
@@ -207,6 +212,21 @@ function difference(r: CpuDifference): string {
     default:
       return t('cpuWrongValue', place(r.kind, r.place), number(r.expected), number(r.actual))
   }
+}
+
+/** A pipeline shows a wrong jump only later, at the first wrong change behind it. The program counter is somewhere else then. */
+const isLateJump = (r: CpuDifference): boolean => r.kind === 'pc' && r.pipeline
+
+/** Where to look in the circuit, in one line. */
+export function where(r: CpuDifference, p: CpuPlace): string {
+  if (p.elements.length === 0) return t('cpuPlaceUnknown')
+  const part = p.labels.length > 0 ? `${p.type} ${p.labels.map((l) => t('cpuPlaceLabel', l)).join(', ')}` : t('cpuPlaceNoLabel', p.type!)
+  const inside = (p.inside ? t('cpuPlaceInside', p.inside) : '') + (p.file && p.file !== p.inside ? t('cpuPlaceFile', p.file) : '')
+  const values = r.kind === 'pc' ? [hex(r.expected), hex(r.actual)] : [number(r.expected), number(r.actual)]
+  if (isLateJump(r)) return t('cpuPlaceJump', part + inside, ...values, r.halfCycles + 1)
+  const name = r.kind === 'pc' ? 'PC' : place(r.kind, r.place)
+  const line = t('cpuPlace', part + inside, name, ...values, r.missing ? t('cpuPlaceFrom', r.halfCycles + 1) : r.halfCycles + 1)
+  return p.same! > 1 ? `${line} ${t(p.inside ? 'cpuPlaceSameInside' : 'cpuPlaceSame', p.same!)}` : line
 }
 
 /** What the correct CPU changes. */

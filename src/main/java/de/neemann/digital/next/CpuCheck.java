@@ -5,8 +5,13 @@
  */
 package de.neemann.digital.next;
 
+import de.neemann.digital.core.Node;
 import de.neemann.digital.core.element.Key;
 import de.neemann.digital.draw.elements.Circuit;
+import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.library.ElementNotFoundException;
+import de.neemann.digital.draw.library.LibraryInterface;
+import de.neemann.digital.draw.model.ModelEntry;
 import de.neemann.digital.next.cpu.CpuComparison;
 import de.neemann.digital.next.cpu.CpuParts;
 import de.neemann.digital.next.cpu.CpuProblem;
@@ -145,7 +150,7 @@ final class CpuCheck {
                 .put("memoryCompared", r.isMemoryCompared());
         if (r.getKind() == CpuComparison.Kind.EQUAL)
             return o;
-        o.put("place", r.getPlace()).put("expected", r.getExpected()).put("actual", r.getActual()).put("halfCycles", r.getHalfCycles());
+        o.put("place", r.getPlace()).put("expected", r.getExpected()).put("actual", r.getActual()).put("halfCycles", r.getHalfCycles()).put("missing", r.isMissing());
         if (r.getOtherPlace() >= 0)
             o.put("other", new JSONObject().put("place", r.getOtherPlace()).put("value", r.getOtherValue()));
         if (r.getZeroStep() >= 0)
@@ -163,6 +168,64 @@ final class CpuCheck {
         if (s.getStoreSize() > 0)
             o.put("store", s.getStoreAddress()).put("size", s.getStoreSize()).put("value", s.getStoreValue());
         return o;
+    }
+
+    /**
+     * Tells where the first difference is
+     *
+     * @param cpu     the difference as the comparison describes it
+     * @param parts   the parts of the running model
+     * @param all     all elements of the running model
+     * @param circuit the circuit on the screen
+     * @param library the library
+     * @return the numbers of the elements on the screen and what they are. No elements: the place is not known.
+     * @throws ElementNotFoundException ElementNotFoundException
+     */
+    static JSONObject place(JSONObject cpu, CpuParts parts, Iterable<ModelEntry> all, Circuit circuit, LibraryInterface library) throws ElementNotFoundException {
+        CpuComparison.Kind kind = CpuComparison.Kind.valueOf(cpu.getString("kind").toUpperCase(Locale.ROOT));
+        List<ModelEntry> found = parts.holding(kind, cpu.getLong("place"), cpu.getLong("expected") ^ cpu.getLong("actual"));
+        JSONArray elements = new JSONArray();
+        JSONArray labels = new JSONArray();
+        for (ModelEntry e : found) {
+            int index = indexOf(circuit, e.getContainingVisualElement());
+            if (index < 0)
+                return new JSONObject().put("elements", new JSONArray());
+            if (!elements.toList().contains(index))
+                elements.put(index);
+            if (!label(e.getVisualElement()).isEmpty())
+                labels.put(label(e.getVisualElement()));
+        }
+        JSONObject o = new JSONObject().put("elements", elements).put("labels", labels);
+        if (found.isEmpty())
+            return o;
+        ModelEntry first = found.get(0);
+        VisualElement part = first.getVisualElement();
+        VisualElement outer = first.getContainingVisualElement();
+        o.put("type", library.getElementType(part.getElementName(), part.getElementAttributes()).getTranslatedName());
+        if (outer != part) {
+            o.put("inside", label(outer).isEmpty() ? outer.getElementName() : label(outer));
+            // The part can be deeper than one level. The file is the one that contains it.
+            if (first.getElement() instanceof Node && ((Node) first.getElement()).getOrigin() != null)
+                o.put("file", ((Node) first.getElement()).getOrigin().getName());
+        }
+        int same = 0;
+        for (ModelEntry e : all)
+            if ((outer == part ? e.getContainingVisualElement() == e.getVisualElement() : e.getContainingVisualElement() == outer)
+                    && e.getVisualElement().getElementName().equals(part.getElementName())
+                    && label(e.getVisualElement()).equals(label(part)))
+                same++;
+        return o.put("same", same);
+    }
+
+    private static int indexOf(Circuit circuit, VisualElement element) {
+        for (int i = 0; i < circuit.getElements().size(); i++)
+            if (circuit.getElements().get(i) == element)
+                return i;
+        return -1;
+    }
+
+    private static String label(VisualElement element) {
+        return element.getElementAttributes().getLabel().trim();
     }
 
     /**

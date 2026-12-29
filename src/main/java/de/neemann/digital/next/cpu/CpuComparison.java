@@ -90,6 +90,7 @@ public final class CpuComparison {
         private boolean pipeline;
         private boolean pcAhead;
         private boolean memoryCompared;
+        private boolean missing;
 
         private Result(Kind kind, int step) {
             this.kind = kind;
@@ -157,6 +158,13 @@ public final class CpuComparison {
          */
         public long getZeroValue() {
             return zeroValue;
+        }
+
+        /**
+         * @return true if the correct change never came. Then no clock change shows the difference.
+         */
+        public boolean isMissing() {
+            return missing;
         }
 
         /**
@@ -632,6 +640,7 @@ public final class CpuComparison {
 
     private Result missing(Kind kind, Change c) {
         Result r = new Result(kind, c.step);
+        r.missing = true;
         r.place = c.place;
         r.expected = c.value;
         r.actual = kind == Kind.REGISTER ? registers[c.place] : words.getOrDefault(c.place, 0L);

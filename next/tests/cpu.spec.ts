@@ -31,6 +31,31 @@ test('compares a CPU with a correct one and shows the first difference in the si
 
   await panel.getByRole('button', { name: 'Show in Simulation' }).click()
   await expect(win.locator('.simbar')).toBeVisible()
+  await expect(panel).toContainText('Place: Register File “Registers”. Correct: x5 = 8, your CPU: 2. Clock change: 9.')
+  const mark = win.locator('.selection rect')
+  await expect(mark).toHaveCount(1)
+  const seen = (await mark.boundingBox())!
+  const canvas = (await win.locator('.canvas').boundingBox())!
+  expect(seen.width).toBeGreaterThan(40)
+  expect(Math.abs(seen.x + seen.width / 2 - canvas.x - canvas.width / 2)).toBeLessThan(40)
+  expect(Math.abs(seen.y + seen.height / 2 - canvas.y - canvas.height / 2)).toBeLessThan(40)
+  // A traced signal has the same marks, so the part must not look like one of its steps.
+  const place = await mark.getAttribute('x')
+  const signal = win.locator('.wire-trace')
+  await signal.locator('input').fill('1')
+  await signal.getByRole('button', { name: 'Trace signal' }).click()
+  await expect(signal.locator('li').first()).toBeVisible()
+  await expect(win.locator(`.selection rect[x="${place}"]`)).toHaveCount(0)
+  await signal.getByRole('button', { name: 'Close' }).click()
+  await expect(mark).toHaveCount(1)
+  await command(app, 'simClock')
+  await expect(mark).toHaveCount(0)
+  await command(app, 'simStop')
+
+  await panel.getByRole('button', { name: 'Show in Simulation' }).click()
+  await expect(mark).toHaveCount(1)
+  await win.mouse.click(canvas.x + 5, canvas.y + 5)
+  await expect(mark).toHaveCount(0)
   await expect(panel.locator('.cpu-sentence')).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Compare' })).toBeDisabled()
   await command(app, 'simStop')

@@ -11,6 +11,8 @@ import de.neemann.digital.core.memory.DataField;
 import de.neemann.digital.core.memory.EEPROM;
 import de.neemann.digital.draw.elements.Circuit;
 import de.neemann.digital.draw.elements.VisualElement;
+import de.neemann.digital.draw.elements.Wire;
+import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.next.cpu.RiscvCpu;
@@ -125,6 +127,100 @@ public class CpuCheckTest extends TestCase {
             if (signal.getName().equals(label))
                 return signal.getValue().getValue();
         throw new AssertionError("no register " + label);
+    }
+
+    /** The element on the screen that the simulation marks, for example "Register x5", and what the panel says about it. */
+    private String place(String program) {
+        JSONObject r = ask("cpu.compare", "program", program);
+        JSONObject cpu = new JSONObject(r.toString()).put("program", program);
+        JSONObject frame = ask("sim.start", "cpu", cpu);
+        JSONObject p = frame.getJSONObject("cpuPlace");
+        StringBuilder text = new StringBuilder();
+        for (Object i : p.getJSONArray("elements")) {
+            JSONObject e = frame.getJSONArray("elements").getJSONObject((Integer) i);
+            text.append(e.getString("name")).append(' ').append(e.optString("label")).append(' ');
+        }
+        call("sim.stop", new JSONObject().put("docId", doc));
+        return text + p.optJSONArray("labels").toString() + p.optInt("same") + p.optString("inside") + p.optString("file");
+    }
+
+    public void testPlaceOfTheDifference() throws Exception {
+        open(RiscvCpu.create(Kind.SINGLE, Fault.SUB_ADDS));
+        assertEquals("RegisterFile Registers [\"Registers\"]1", place("arithmetic"));
+        open(RiscvCpu.create(Kind.SINGLE, Fault.SUB_ADDS, Option.REGISTERS_IN_TWO_RAMS));
+        assertEquals("a part without a label has no invented one", "RAMDualAccess  []2", place("arithmetic"));
+        open(RiscvCpu.create(Kind.SINGLE, Fault.STORE_NEVER));
+        assertEquals("RAMDualPort Data [\"Data\"]1", place("memory"));
+        open(RiscvCpu.create(Kind.SINGLE, Fault.STORE_BYTE_WRONG_PLACE, Option.BYTE_RAMS));
+        assertEquals("only the bytes that are wrong", "RAMDualPort Data 0 RAMDualPort Data 1 [\"Data 0\",\"Data 1\"]1", place("memory"));
+        open(RiscvCpu.create(Kind.SINGLE, Fault.BRANCH_NEVER));
+        assertEquals("Register PC [\"PC\"]1", place("branches"));
+        open(RiscvCpu.create(Kind.SINGLE, Fault.PC_STUCK));
+        assertEquals("nobody knows why it does not go on", "[]0", place("arithmetic"));
+    }
+
+    /** If two registers have the label x5, the comparison reads the first one in the file. Only this one gets the mark. */
+    public void testPlaceWithTheSameLabelTwice() throws Exception {
+        File trace = new File(file.getParentFile(), "own.trace");
+        Files.writeString(trace.toPath(), "RV32I trace 1\nword 00000000 00500093\nword 00000004 ffd00113\nword 00000008 402082b3\nword 0000000c 0000006f\n"
+                + "step 00000000 00500093 x1=00000005 | addi x1, x0, 5\nstep 00000004 ffd00113 x2=fffffffd | addi x2, x0, -3\n"
+                + "step 00000008 402082b3 x5=00000008 | sub x5, x1, x2\nstep 0000000c 0000006f | jal x0, 0xc\nend loop\n");
+        for (String other : new String[]{"x4", "x6"}) {
+            Circuit c = RiscvCpu.create(Kind.SINGLE, Fault.SUB_ADDS, Option.SINGLE_REGISTERS);
+            int first = -1;
+            for (int i = c.getElements().size() - 1; i >= 0; i--) {
+                VisualElement v = c.getElements().get(i);
+                String label = v.getElementAttributes().getLabel();
+                if (label.equals(other))
+                    v.setAttribute(Keys.LABEL, "x5");
+                if (label.equals(other) || label.equals("x5"))
+                    first = i;
+            }
+            open(c);
+            JSONObject cpu = ask("cpu.compare", "path", trace.getPath()).put("path", trace.getPath());
+            JSONObject p = ask("sim.start", "cpu", cpu).getJSONObject("cpuPlace");
+            assertEquals("[" + first + "]", p.getJSONArray("elements").toString());
+            assertEquals("the panel tells that there are two", 2, p.getInt("same"));
+            call("sim.stop", new JSONObject().put("docId", doc));
+        }
+    }
+
+    /** The CPU is two levels deep, and the circuit on the screen has two of the outer subcircuits. */
+    public void testPlaceInSubcircuits() throws Exception {
+        File folder = file.getParentFile();
+        for (Fault fault : new Fault[]{Fault.SUB_ADDS, null}) {
+            Circuit cpu = RiscvCpu.create(Kind.SINGLE, fault, Option.SINGLE_REGISTERS);
+            for (VisualElement v : cpu.getElements())
+                if (v.getElementName().equals("Clock"))
+                    v.setAttribute(Keys.LABEL, "clk");
+            cpu.save(new File(folder, fault == null ? "good.dig" : "cpu.dig"));
+        }
+        around(folder, "clk", "cpu.dig").save(new File(folder, "board.dig"));
+        around(folder, "clk", "good.dig").save(new File(folder, "goodboard.dig"));
+        file = new File(folder, "main.dig");
+        Circuit main = around(folder, "clk", "goodboard.dig", "board.dig");
+        main.save(file);
+        doc = ((JSONObject) call("doc.open", new JSONObject().put("path", file.getPath()))).getInt("docId");
+        ask("cpu.choose", "role", "registers", "part", "U2/labelled");
+        ask("cpu.choose", "role", "pc", "part", "U2/Register:PC");
+        ask("cpu.choose", "role", "program", "part", "U2/ROM:Program");
+        ask("cpu.choose", "role", "memory", "part", "U2/RAMDualPort:Data");
+        assertEquals("board.dig U2 [\"x5\"]1U2cpu.dig", place("arithmetic"));
+    }
+
+    /** A clock and subcircuits with the labels U1, U2 */
+    private static Circuit around(File folder, String clock, String... files) throws Exception {
+        ElementLibrary library = new ElementLibrary();
+        library.setRootFilePath(folder);
+        ShapeFactory shapes = new ShapeFactory(library);
+        Circuit c = new Circuit();
+        c.add(new VisualElement("Clock").setShapeFactory(shapes).setAttribute(Keys.LABEL, clock).setPos(new Vector(0, 0)));
+        for (int i = 0; i < files.length; i++) {
+            VisualElement v = new VisualElement(files[i]).setShapeFactory(shapes).setAttribute(Keys.LABEL, "U" + (i + 1)).setPos(new Vector(200, 200 * i));
+            c.add(v);
+            c.add(new Wire(new Vector(0, 0), v.getPins().get(0).getPos()));
+        }
+        return c;
     }
 
     /** An EEPROM keeps its content after a simulation. The program of the comparison must not stay there. */

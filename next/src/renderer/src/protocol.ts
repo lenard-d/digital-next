@@ -86,6 +86,8 @@ export type SimFrame = {
   gifFrames?: number
   /** Displays that changed since the last frame. */
   displays?: Display[]
+  /** Only in the first frame of a run up to the difference of a CPU. */
+  cpuPlace?: CpuPlace
 }
 
 export type IoDevice = { kind: 'terminal' | 'keyboard'; label: string; text: string }
@@ -170,6 +172,8 @@ export type CpuDifference = CpuCompared & {
   actual: number
   /** Clock changes from the start until just before the difference. */
   halfCycles: number
+  /** The correct change never came. */
+  missing: boolean
   /** The circuit changed this instead. */
   other?: { place: number; value: number }
   /** The instruction that wrote into x0, if the wrong one reads x0. */
@@ -181,7 +185,20 @@ export type CpuDifference = CpuCompared & {
 export type CpuProblem = { problem: string; args: string[]; revision: number }
 export type CpuResult = CpuProblem | (CpuCompared & { kind: 'equal' }) | CpuDifference
 /** Tells the simulation to run a program up to a difference. */
-export type CpuRun = ({ program: string } | { path: string }) & { parts: Record<CpuRole, string>; halfCycles: number }
+export type CpuRun = ({ program: string } | { path: string }) & Pick<CpuDifference, 'kind' | 'place' | 'expected' | 'actual' | 'parts' | 'halfCycles'>
+/** The parts on the screen that hold the wrong value, or the subcircuit around them. No elements: the place is not known. */
+export type CpuPlace = {
+  elements: number[]
+  /** Empty for a part without a label. */
+  labels: string[]
+  /** The kind of the part, for example "Register". */
+  type?: string
+  /** The subcircuit on the screen, and the file that contains the part. */
+  inside?: string
+  file?: string
+  /** How many parts of this kind have the same label at this place. */
+  same?: number
+}
 
 export type TruthTableResult = {
   inputs: string[]
