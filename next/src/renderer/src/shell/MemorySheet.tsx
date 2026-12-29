@@ -45,6 +45,7 @@ function MemoryView({ docId, element }: { docId: number; element: number }): Rea
     if (mem === null) closeButton.current?.focus()
   }, [mem === null])
   const input = useRef<HTMLInputElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
   const selected = useRef<HTMLTableCellElement>(null)
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -52,8 +53,12 @@ function MemoryView({ docId, element }: { docId: number; element: number }): Rea
     else body.current?.scrollTo(0, 0)
   }, [mem?.offset, address])
 
+  // A disabled button loses the focus. Keep it in the sheet, so that Escape still works.
+  useEffect(() => {
+    if (document.activeElement === document.body) sheet.current?.focus()
+  }, [offset])
+
   function show(target: number | null, start: number): void {
-    input.current?.focus()
     setInvalid(false)
     setDraft(target === null ? '' : target.toString(16))
     setAddress(target)
@@ -67,8 +72,12 @@ function MemoryView({ docId, element }: { docId: number; element: number }): Rea
   const rows: string[][] = []
   if (mem) for (let i = 0; i < mem.words.length; i += columns) rows.push(mem.words.slice(i, i + columns))
   return (
-    <div className="sheet-backdrop" onPointerDown={close} onKeyDown={(e) => e.key === 'Escape' && close()}>
-      <div className="sheet memory-sheet" role="dialog" aria-label={t('memoryTitle', mem?.label ?? '')} onPointerDown={(e) => e.stopPropagation()}>
+    <div className="sheet-backdrop" onPointerDown={close} onKeyDown={(e) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault() // Escape must not also stop the simulation.
+      close()
+    }}>
+      <div className="sheet memory-sheet" role="dialog" tabIndex={-1} ref={sheet} aria-label={t('memoryTitle', mem?.label ?? '')} onPointerDown={(e) => e.stopPropagation()}>
         <header>
           <h2>{t('memoryTitle', mem?.label ?? '')}</h2>
           <span className="muted small">{mem && `${mem.size} × ${mem.dataBits} Bit`}</span>
@@ -84,6 +93,7 @@ function MemoryView({ docId, element }: { docId: number; element: number }): Rea
               const text = draft.trim()
               const target = Number.parseInt(text, 16)
               if (!/^(?:0x)?[0-9a-f]+$/i.test(text) || target >= mem.size) return setInvalid(true)
+              input.current?.focus()
               show(target, target - target % mem.pageSize)
             }}>
               <label htmlFor="memory-address">{t('address')} (hex)</label>
