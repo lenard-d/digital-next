@@ -83,8 +83,8 @@ type Store = {
   shortcutsOpen: boolean
   statsOpen: boolean
   showGrid: boolean
-  /** A one-line question in a sheet, for example the prefix to add. */
-  prompt: { title: string; label: string; value: string; onSubmit: (v: string) => void } | null
+  /** A one-line question in a sheet, for example the prefix to add. The sheet stays open if onSubmit resolves to false. */
+  prompt: { title: string; label: string; value: string; onSubmit: (v: string) => void | Promise<boolean> } | null
   orderKind: 'inputs' | 'outputs' | 'measurements' | null
   /** Next pin number while the pin numbering mode is active. Each click makes a new object; see numberPin(). */
   pinWizard: { next: number } | null
@@ -244,10 +244,14 @@ export function isAutoSaveFile(file: string | null, examplesFolder: string | nul
 
 const caseInsensitiveFs = /mac|win/i.test(globalThis.navigator?.platform ?? '')
 
+/** True if the file belongs to the user and not to the bundled examples. */
+export function isOwnFile(file: string | null): file is string {
+  return isAutoSaveFile(file, useStore.getState().examplesFolder, caseInsensitiveFs)
+}
+
 /** True if auto save is on and may write this file. */
 export function autoSaves(file: string | null): boolean {
-  const { autoSave, examplesFolder } = useStore.getState()
-  return autoSave && isAutoSaveFile(file, examplesFolder, caseInsensitiveFs)
+  return useStore.getState().autoSave && isOwnFile(file)
 }
 
 let toastId = 1
