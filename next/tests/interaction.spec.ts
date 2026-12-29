@@ -83,10 +83,13 @@ test('truth table: type outputs, see the expression, create the circuit', async 
   await expect(table.locator('tbody td.cell')).toHaveText(['0', '0', '0', '1', '0', '1', '1', '1'])
   await win.screenshot({ path: 'test-results/table-editor.png' })
   await win.locator('.analysis .create-row button.primary').click()
-  await expect(win.locator('.analysis')).toHaveCount(0)
   await expect(win.locator('.tab')).toHaveCount(1)
   await expect.poll(() => win.locator('.elements > g').count()).toBeGreaterThan(4)
 
+  // The table stays open, so it asks before the next one.
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 2, checkboxChecked: false })
+  })
   await command(app, 'expression')
   await expect(win.locator('.expr-input input')).toBeFocused()
   await win.keyboard.type('Y = A B + !C')

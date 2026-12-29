@@ -483,7 +483,7 @@ test('a click on a field that is still loading leads to this field', async () =>
   await quit(app)
 })
 
-test('the table takes no edits that a new circuit would drop', async () => {
+test('the table takes no edits while a circuit is created from it', async () => {
   const { app, win } = await launch()
   await command(app, 'tableEditor')
   const sheet = win.locator('.sheet.analysis')
@@ -508,7 +508,7 @@ test('the table takes no edits that a new circuit would drop', async () => {
   await win.waitForTimeout(300)
   await expect(cell).toHaveText('0')
   await release(app, win)
-  await expect(sheet).toHaveCount(0)
   await expect(win.locator('.tab')).toHaveCount(1)
+  await expect(cell).toHaveText('0')
   await quit(app)
 })
