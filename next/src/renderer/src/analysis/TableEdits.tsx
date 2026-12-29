@@ -26,8 +26,20 @@ export function TableEdits({ canUndo, canRedo, call }: Props): React.JSX.Element
 
   useEffect(() => {
     const history = (e: Event): void => apply((e as CustomEvent<string>).detail)
+    // Escape can arrive before the popover has moved focus from its trigger.
+    const escape = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || !panel.current?.matches(':popover-open')) return
+      e.preventDefault()
+      e.stopPropagation()
+      panel.current.hidePopover()
+      trigger.current?.focus()
+    }
+    window.addEventListener('keydown', escape, true)
     window.addEventListener('dn-table-history', history)
-    return () => window.removeEventListener('dn-table-history', history)
+    return () => {
+      window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('dn-table-history', history)
+    }
   })
 
   return (
@@ -40,7 +52,6 @@ export function TableEdits({ canUndo, canRedo, call }: Props): React.JSX.Element
           if (e.currentTarget.matches(':popover-open')) e.currentTarget.querySelector<HTMLButtonElement>('button:enabled')?.focus()
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') e.stopPropagation()
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
           e.preventDefault()
           const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
