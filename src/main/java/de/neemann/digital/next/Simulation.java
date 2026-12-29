@@ -104,6 +104,7 @@ public final class Simulation implements StatusInterface {
     private boolean realTimeClockRunning;
     private boolean sentGeometry;
     private VisualElement dragged;
+    private WireReading readings;
     private final ArrayList<Signal> signals = new ArrayList<>();
     private final ArrayList<String[]> pendingRows = new ArrayList<>();
     private boolean sentSignals;
@@ -180,6 +181,7 @@ public final class Simulation implements StatusInterface {
         handlers.put("sim.runToBreak", p -> sim(sidecar, p).runToBreak());
         handlers.put("sim.clock", p -> sim(sidecar, p).toggleClock());
         handlers.put("sim.key", p -> sim(sidecar, p).key(p.getInt("code"), p.getBoolean("pressed")));
+        handlers.put("sim.wireValue", p -> sim(sidecar, p).wireValue(p.getInt("wire")));
         handlers.put("sim.type", p -> sim(sidecar, p).typeKeys(p.getString("label"), p.getString("text")));
     }
 
@@ -918,6 +920,15 @@ public final class Simulation implements StatusInterface {
             dirty = true;
         } catch (java.io.IOException e) {
             e.printStackTrace();
+        }
+    }
+
+    private JSONObject wireValue(int index) throws PinException {
+        Wire wire = circuit.getWires().get(index);
+        synchronized (model) {
+            if (readings == null)
+                readings = new WireReading(circuit, model);
+            return readings.read(wire);
         }
     }
 

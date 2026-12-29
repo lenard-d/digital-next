@@ -16,6 +16,7 @@ import { t } from '../../../shared/i18n'
 import { CircuitNotes } from '../notes/CircuitNotes'
 import { dn } from '../api'
 import { PathMarks } from '../path/LongestPath'
+import { WireProbe } from './WireProbe'
 
 /**
  * Feel values. Found by trial on a trackpad and a notched mouse wheel.
@@ -96,6 +97,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   useEffect(() => setEditValue(null), [sim?.run])
 
   const setView = useCallback((v: View) => setDoc(doc.id, () => ({ view: v })), [doc.id, setDoc])
+
+  // A pan or zoom moves the wire out from under a stationary pointer.
+  useLayoutEffect(() => {
+    if (doc.sim) setPointer(null)
+  }, [doc.view, !!doc.sim])
 
   // Track the canvas size and fit the circuit the first time a document is shown.
   useLayoutEffect(() => {
@@ -664,6 +670,9 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           )}
           {floating && pointer && <FloatingGhost f={floating} origin={floatingOrigin(floating, pointer)} />}
         </g>
+        {sim && wires.length > 0 && gesture.type === 'none' && (
+          <WireProbe docId={doc.id} sim={sim} pointer={pointer} size={size} view={view} />
+        )}
       </svg>
       {sim && wires.length > 0 && <WireTrace trace={trace} wires={wires} />}
       {empty && !sim && <EmptyState />}
