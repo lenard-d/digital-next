@@ -405,6 +405,34 @@ public class SidecarTest extends TestCase {
             assertTrue(cases.getJSONObject(i).getString("name"), cases.getJSONObject(i).getBoolean("passed"));
     }
 
+    /** The counts are those of the test, not of the limited table with its extra rows for clock edges. */
+    public void testTestCountsIncludeEveryTestedRow() throws Exception {
+        assertCounts(runTests(new File(Resources.getRoot(), "dig/hdl/model2/freqHalf.dig")), 4, 0, false);
+
+        String splitter = Files.readString(new File(Resources.getRoot(), "dig/test/splitter/splitter1.dig").toPath());
+        String block = "repeat(256) (n) ((n&gt;&gt;4)&amp;15) (n&amp;15) (n&amp;63)";
+        assertTrue(splitter.contains(block));
+        String wrong = "repeat(3000) 0 1 1 1";
+        File f = File.createTempFile("next", ".dig");
+        Files.writeString(f.toPath(), splitter.replace(block, (block + "\n").repeat(6)));
+        assertCounts(runTests(f), 1536, 0, true);
+        Files.writeString(f.toPath(), splitter.replace(block, block + "\n" + wrong));
+        assertCounts(runTests(f), 3256, 3000, true);
+        assertTrue(f.delete());
+    }
+
+    private JSONObject runTests(File file) {
+        int doc = call("doc.open", p("path", file.getPath())).getInt("docId");
+        return call("test.run", p("docId", doc)).getJSONArray("cases").getJSONObject(0);
+    }
+
+    private static void assertCounts(JSONObject test, int total, int failed, boolean truncated) {
+        assertEquals(total, test.getInt("total"));
+        assertEquals(failed, test.getInt("failed"));
+        assertEquals(truncated, test.getBoolean("truncated"));
+        assertEquals(failed == 0, test.getBoolean("passed"));
+    }
+
     public void testAnalysis() throws Exception {
         int doc = call("doc.new", p()).getInt("docId");
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0, "attrs", p("Label", "A")));
