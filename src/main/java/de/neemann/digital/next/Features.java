@@ -8,6 +8,7 @@ package de.neemann.digital.next;
 import de.neemann.digital.analyse.ModelAnalyser;
 import de.neemann.digital.analyse.SubstituteLibrary;
 import de.neemann.digital.analyse.TruthTable;
+import de.neemann.digital.analyse.expression.ComplexityVisitor;
 import de.neemann.digital.analyse.expression.Expression;
 import de.neemann.digital.analyse.expression.Variable;
 import de.neemann.digital.analyse.expression.format.FormatToExpression;
@@ -53,6 +54,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -318,36 +320,58 @@ public final class Features {
         JSONArray kmaps = new JSONArray();
         o.put("expressions", exprs);
         o.put("kmaps", kmaps);
+        // The solver identifies outputs by name. Give duplicate columns distinct internal names.
+        TruthTable indexed = new TruthTable(tt.getVars());
+        Map<String, Integer> columns = new HashMap<>();
+        for (int i = 0; i < tt.getResultCount(); i++) {
+            String name = tt.getResultName(i);
+            String key = name;
+            for (int suffix = i; columns.containsKey(key); suffix++)
+                key = name + " [" + suffix + "]";
+            columns.put(key, i);
+            indexed.addResult(key, tt.getResult(i));
+        }
         ExpressionListenerStore store = new ExpressionListenerStore(null);
         try {
-            new ExpressionCreator(tt).create(store);
+            new ExpressionCreator(indexed).create(store);
         } catch (Exception e) {
             o.put("exprError", ErrorText.of(e));
             return o;
         }
         FormatToExpression fmt = FormatToExpression.getDefaultFormat();
+        int n = tt.getVars().size();
+        // With more than four inputs the smallest solution can come later.
+        Map<String, Integer> minimum = new HashMap<>();
+        for (ExpressionListenerStore.Result r : store.getResults())
+            minimum.merge(r.getName(), sizeOf(r.getExpression()), Math::min);
         for (ExpressionListenerStore.Result r : store.getResults()) {
-            exprs.put(new JSONObject().put(NAME, r.getName()).put("expr", fmt.format(r.getExpression())));
-            int n = tt.getVars().size();
-            if (n >= 2 && n <= 4 && kmaps.length() < tt.getResultCount())
-                kmaps.put(kmap(tt, r.getName(), r.getExpression()));
+            if (sizeOf(r.getExpression()) != minimum.get(r.getName()))
+                continue;
+            int column = columns.get(r.getName());
+            if (n >= 2 && n <= 4 && kmaps.length() == column)
+                kmaps.put(kmap(tt, column, r.getExpression()));
+            exprs.put(new JSONObject().put(NAME, tt.getResultName(column)).put("expr", fmt.format(r.getExpression())));
         }
         return o;
     }
 
-    private static JSONObject kmap(TruthTable tt, String output, Expression expr) {
+    /** The size by which Digital compares solutions. */
+    private static int sizeOf(Expression e) {
+        return e.traverse(new ComplexityVisitor()).getComplexity();
+    }
+
+    private static JSONObject kmap(TruthTable tt, int result, Expression expr) {
         JSONObject o = new JSONObject();
-        o.put("output", output);
+        o.put("output", tt.getResultName(result));
         ArrayList<Variable> vars = tt.getVars();
         try {
             KarnaughMap k = new KarnaughMap(vars, expr);
-            int result = tt.getResultNames().indexOf(output);
             o.put("vars", new JSONArray(tt.getVarNames()));
             o.put("width", k.getColumns());
             o.put("height", k.getRows());
             JSONArray cells = new JSONArray();
             for (KarnaughMap.Cell c : k.getCells()) {
-                int v = result >= 0 ? tt.getResult(result).get(c.getBoolTableRow()).asInt() : 0;
+                int v = tt.getResult(result).get(c.getBoolTableRow()).asInt();
                 cells.put(new JSONObject().put("row", c.getRow()).put("col", c.getCol()).put("value", v > 1 ? "x" : Integer.toString(v)));
             }
             o.put("cells", cells);
