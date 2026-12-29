@@ -1367,6 +1367,7 @@ public class SidecarTest extends TestCase {
         assertEquals(2, f.getJSONArray("transitions").length());
         f = call("fsm.edit", p("fsmId", id, "op", "updateState", "index", 1, "values", "Y=1"));
         assertEquals("Y=1", f.getJSONArray("states").getJSONObject(1).getString("values"));
+        assertEquals("Y=1", call("fsm.describe", p("fsmId", id)).getJSONArray("states").getJSONObject(1).getString("values"));
         f = call("fsm.undo", p("fsmId", id));
         assertEquals("", f.getJSONArray("states").getJSONObject(1).getString("values"));
         call("fsm.redo", p("fsmId", id));

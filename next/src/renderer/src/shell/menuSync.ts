@@ -20,7 +20,7 @@ export function useMenuSync(): void {
         compareFile: editable, compareOpened: editable && !!d?.snapshot.canRevert,
         revertToOpened: (editable && !!d?.snapshot.canRevert) || !!m?.fsm.canRevert,
         nextTab: s.tabOrder.length > (s.activeId === null ? 0 : 1), previousTab: s.tabOrder.length > (s.activeId === null ? 0 : 1),
-        exportSvg: has, exportPng: has, exportPngLarge: has, exportVhdl: has, exportVerilog: has,
+        exportSvg: has || !!m?.fsm.states.length, exportPng: has, exportPngLarge: has, exportVhdl: has, exportVerilog: has,
         undo: (editable && !!d?.snapshot.canUndo) || !!m?.fsm.canUndo, redo: (editable && !!d?.snapshot.canRedo) || !!m?.fsm.canRedo,
         cut: editable && sel, copy: has && sel, paste: editable, duplicate: editable && sel, delete: editable && sel,
         selectAll: editable, rotate: editable && (sel || !!useInsert.getState().floating), find: has,
