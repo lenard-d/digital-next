@@ -1,0 +1,41 @@
+/* Wires are blue, and so is the selection. Orange stands out from both. */
+.path-bar,
+.path-marks {
+  --path: #d9480f;
+  --path-soft: rgba(217, 72, 15, 0.12);
+  --path-fg: #ffffff;
+}
+:root[data-theme='dark'] :is(.path-bar, .path-marks) {
+  --path: #ff922b;
+  --path-soft: rgba(255, 146, 43, 0.16);
+  --path-fg: #1d1d1f;
+}
+.simbar.path-bar {
+  background: var(--path-soft);
+}
+.path-marks {
+  pointer-events: none;
+}
+:root .path-marks.path-marks.loop {
+  --path: var(--danger);
+  --path-soft: var(--danger-soft);
+}
+.path-marks line {
+  stroke: var(--path);
+  stroke-width: 8px;
+  stroke-linecap: round;
+}
+.path-marks > rect {
+  fill: var(--path-soft);
+  stroke: var(--path);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.path-count rect {
+  fill: var(--path);
+}
+.path-count text {
+  fill: var(--path-fg);
+  font: 600 12px var(--font-ui);
+  text-anchor: middle;
+}

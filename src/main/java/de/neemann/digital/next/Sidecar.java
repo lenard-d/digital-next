@@ -360,6 +360,7 @@ public final class Sidecar {
         Features.register(this, handlers);
         RenameSignal.register(this, handlers);
         Tables tables = Tables.register(this, handlers);
+        LongestPath.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
         WiringCheck.register(this, handlers);
         EditTools.register(this, handlers);
