@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<circuit>
+  <version>2</version>
+  <attributes/>
+  <visualElements>
+    <visualElement>
+      <elementName>RAMAsync</elementName>
+      <elementAttributes>
+        <entry><string>Bits</string><int>32</int></entry>
+        <entry><string>AddrBits</string><int>17</int></entry>
+        <entry><string>Label</string><string>Stack</string></entry>
+      </elementAttributes>
+      <pos x="300" y="200"/>
+    </visualElement>
+    <visualElement>
+      <elementName>Const</elementName>
+      <elementAttributes>
+        <entry><string>Bits</string><int>17</int></entry>
+        <entry><string>Value</string><long>131069</long></entry>
+      </elementAttributes>
+      <pos x="180" y="200"/>
+    </visualElement>
+    <visualElement>
+      <elementName>Const</elementName>
+      <elementAttributes>
+        <entry><string>Bits</string><int>32</int></entry>
+        <entry><string>Value</string><long>305419896</long></entry>
+      </elementAttributes>
+      <pos x="180" y="220"/>
+    </visualElement>
+    <visualElement>
+      <elementName>Const</elementName>
+      <elementAttributes>
+        <entry><string>Bits</string><int>1</int></entry>
+        <entry><string>Value</string><long>1</long></entry>
+      </elementAttributes>
+      <pos x="180" y="240"/>
+    </visualElement>
+  </visualElements>
+  <wires>
+    <wire><p1 x="180" y="200"/><p2 x="300" y="200"/></wire>
+    <wire><p1 x="180" y="220"/><p2 x="300" y="220"/></wire>
+    <wire><p1 x="180" y="240"/><p2 x="300" y="240"/></wire>
+  </wires>
+  <measurementOrdering/>
+</circuit>
