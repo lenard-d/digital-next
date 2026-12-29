@@ -547,6 +547,38 @@ public final class CpuParts {
     }
 
     /**
+     * Finds the elements that hold a wrong value. These are the elements that the comparison reads, so another one
+     * with the same label is never in the answer.
+     *
+     * @param kind      what is different
+     * @param place     the number of the register
+     * @param wrongBits the bits that are different
+     * @return the elements, empty if the place is not known
+     */
+    public List<ModelEntry> holding(CpuComparison.Kind kind, long place, long wrongBits) {
+        ArrayList<ModelEntry> found = new ArrayList<>();
+        switch (kind) {
+            case PC:
+                found.addAll(chosen.get(Role.PC).entries);
+                break;
+            case REGISTER:
+                Part registers = chosen.get(Role.REGISTERS);
+                for (ModelEntry e : registers.entries)
+                    if (registers.labelled == null || e.getIoState().getOutput(0) == registers.labelled.get((int) place))
+                        found.add(e);
+                break;
+            case MEMORY:
+                List<ModelEntry> memories = chosen.get(Role.MEMORY).entries;
+                for (int i = 0; i < memories.size(); i++)
+                    if (memories.size() == 1 || (wrongBits >> BYTE_BITS * i & 0xff) != 0)
+                        found.add(memories.get(i));
+                break;
+            default: // a CPU that does not go on has no wrong value
+        }
+        return found;
+    }
+
+    /**
      * @return the value of the program counter as the circuit holds it
      */
     long getPc() {
