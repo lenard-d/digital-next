@@ -218,7 +218,8 @@ public final class FsmSessions {
         State from = states.get(p.getInt("from"));
         State to = states.get(p.getInt("to"));
         Transition t = new Transition(from, to, p.optString("condition", ""));
-        VectorFloat control = defaultControl(from, to, fsm.getTransitions());
+        VectorFloat control = new TransitionPlace(from, to, states, fsm.getTransitions())
+                .find(defaultControl(from, to, fsm.getTransitions()));
         fsm.add(t);
         t.setPos(control);
     }
