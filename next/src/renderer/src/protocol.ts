@@ -153,6 +153,35 @@ export type TestCaseResult = {
 /** The results belong to the circuit with this revision. */
 export type TestResults = { cases: TestCaseResult[]; revision: number }
 
+export type CpuRole = 'registers' | 'pc' | 'program' | 'memory' | 'clock'
+/** `place` is the subcircuit that contains the part, empty for the circuit itself. */
+export type CpuPart = { id: string; name: string; place: string }
+/** The parts of a CPU that the core found. `chosen` is the id of a part, or empty. */
+export type CpuParts = { roles: Record<CpuRole, { options: CpuPart[]; chosen: string }>; revision: number }
+/** An instruction and what a correct CPU changes. `value` is for the register or the store. */
+export type CpuStep = { number: number; address: number; text: string; register?: number; store?: number; value?: number }
+/** With `pcAhead`, a wrong jump without any effect can stay unseen. `wholeProgram` is false when the trace stops before the program does. */
+type CpuCompared = { steps: number; wholeProgram: boolean; pipeline: boolean; pcAhead: boolean; memoryCompared: boolean; parts: Record<CpuRole, string>; revision: number }
+export type CpuDifference = CpuCompared & {
+  kind: 'register' | 'memory' | 'pc' | 'stuck'
+  place: number
+  expected: number
+  actual: number
+  /** Clock changes from the start until just before the difference. */
+  halfCycles: number
+  /** The circuit changed this instead. */
+  other?: { place: number; value: number }
+  /** The instruction that wrote into x0, if the wrong one reads x0. */
+  zero?: CpuStep & { stored: number }
+  /** The last instructions, the wrong one at the end. */
+  context: CpuStep[]
+}
+/** The comparison was not possible. */
+export type CpuProblem = { problem: string; args: string[]; revision: number }
+export type CpuResult = CpuProblem | (CpuCompared & { kind: 'equal' }) | CpuDifference
+/** Tells the simulation to run a program up to a difference. */
+export type CpuRun = ({ program: string } | { path: string }) & { parts: Record<CpuRole, string>; halfCycles: number }
+
 export type TruthTableResult = {
   inputs: string[]
   outputs: string[]
