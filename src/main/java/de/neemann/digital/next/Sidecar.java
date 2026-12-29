@@ -313,6 +313,7 @@ public final class Sidecar {
         Features.register(this, handlers);
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
+        WiringCheck.register(this, handlers);
         EditTools.register(this, handlers);
     }
 
@@ -448,6 +449,7 @@ public final class Sidecar {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
         o.put("version", d.getVersion());
+        o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
         o.put("modified", d.isModified());
         o.put("canUndo", d.getUndo().undoAvailable());
