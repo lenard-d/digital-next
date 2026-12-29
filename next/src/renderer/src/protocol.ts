@@ -79,6 +79,7 @@ export type SimFrame = {
   signals?: { names: string[]; bits: number[] }
   /** Values recorded since the last frame, one row per step. */
   rows?: string[][]
+  drawings?: Drawing[]
   /** Text of Terminal components and pending keys of Keyboard components. */
   io?: IoDevice[]
   /** Pictures written while a GIF recording runs. */
@@ -224,3 +225,5 @@ export type Fsm = {
   states: FsmState[]
   transitions: FsmTransition[]
 }
+
+export type Drawing = { svg: string; registers: [string, string][] } | 'clock' | 'device' | 'floating' | 'size' | 'fast' | 'expired'

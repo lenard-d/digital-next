@@ -1,5 +1,6 @@
 import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
+import { isPastShown, selectSample } from './panels/values'
 import {
   accepted, applySnapshot, edit, extractSubcircuit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
@@ -356,6 +357,12 @@ export function installShortcuts(): () => void {
     const sim = !!d.sim
     if (useStore.getState().commandOpen) return
     const key = e.key.toLowerCase()
+    // While a past step is shown, Escape returns to the present and does not stop the simulation.
+    if (e.key === 'Escape' && isPastShown(d)) {
+      selectSample(d.id, null)
+      e.preventDefault()
+      return
+    }
     if (sim) {
       if (key === 'c') runCommand('simClock')
       else if (key === 'v') runCommand('simStep')

@@ -10,6 +10,7 @@ import { installShortcuts, runCommand, runMenuCommand } from './commands'
 import { dn, core } from './api'
 import type { SimError, SimFrame, Snapshot } from './protocol'
 import { Welcome } from './shell/Welcome'
+import { SampleView } from './panels/SampleView'
 import { BottomPanel } from './panels/BottomPanel'
 import { restoreTabs } from './recovery'
 import { blockedByNote } from './notes/NoteEditor'
@@ -131,7 +132,7 @@ export function App(): React.JSX.Element {
           {doc ? (
             <>
               <SimBar doc={doc} />
-              <Canvas key={doc.id} doc={doc} />
+              <SampleView doc={doc}><Canvas key={doc.id} doc={doc} /></SampleView>
               {panelOpen && <BottomPanel doc={doc} />}
             </>
           ) : machine ? (
