@@ -452,6 +452,33 @@ public class SidecarTest extends TestCase {
         assertTrue(created.getBoolean("modified"));
     }
 
+    /** The interface compares the revisions to find out if test results are out of date. */
+    public void testTestResultsBelongToOneRevision() throws Exception {
+        File file = new File(Files.createTempDirectory("dn-tests").toFile(), "a.dig");
+        int doc = call("doc.open", p("path", findAnyWithTests().getPath())).getInt("docId");
+        JSONObject s = call("doc.save", p("docId", doc, "path", file.getPath()));
+        int tested = call("test.run", p("docId", doc)).getInt("revision");
+        assertEquals(s.getInt("revision"), tested);
+        assertEquals("a save keeps the results", tested, call("doc.save", p("docId", doc, "path", file.getPath())).getInt("revision"));
+
+        s = call("doc.delete", p("docId", doc, "elements", new JSONArray(), "wires", new JSONArray("[0]")));
+        assertTrue(s.getInt("revision") != tested);
+        s = call("doc.undo", p("docId", doc));
+        assertTrue(s.getInt("revision") != tested);
+        tested = call("test.run", p("docId", doc)).getInt("revision");
+        assertEquals(s.getInt("revision"), tested);
+
+        call("lib.reload", p("docId", doc));
+        assertTrue("the window gets the new revision", out.toString(StandardCharsets.UTF_8).contains("\"doc.changed\""));
+        assertTrue(call("doc.snapshot", p("docId", doc)).getInt("revision") != tested);
+
+        // The folder decides which subcircuits the circuit gets.
+        tested = call("test.run", p("docId", doc)).getInt("revision");
+        File other = new File(Files.createTempDirectory("dn-tests").toFile(), "a.dig");
+        s = call("doc.save", p("docId", doc, "path", other.getPath()));
+        assertTrue("a save in another folder makes the results old", s.getInt("revision") != tested);
+    }
+
     public void testClickTogglesInput() {
         int doc = call("doc.new", p()).getInt("docId");
         call("doc.insertElement", p("docId", doc, "name", "In", "x", 0, "y", 0));
