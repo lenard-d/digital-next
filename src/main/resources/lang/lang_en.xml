@@ -1079,6 +1079,9 @@
     <string name="err_varNotDefined_N">Variable {0} not defined</string>
     <string name="err_parserUnexpectedToken_N">Unexpected Token {0}</string>
     <string name="err_parserMissingClosedParenthesis">Missing closed parenthesis</string>
+    <string name="err_comparisonNeedsParentheses">"=" is not clear here. Write a comparison in parentheses, for example: Y = (A = B). Separate outputs with a comma.</string>
+    <string name="err_outputDefinedTwice_N">The output {0} is defined twice.</string>
+    <string name="err_outputDependsOnItself_N">The output {0} depends on itself.</string>
     <string name="err_notANumber_N0_inLine_N1">Value {0} in line {1} is not a number!</string>
     <string name="err_testDataExpected_N0_found_N1_numbersInLine_N2">Expected {0} but found {1} values in line {2}!
     </string>

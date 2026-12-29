@@ -11,11 +11,7 @@ import de.neemann.digital.analyse.format.TruthTableFormatterCSV;
 import de.neemann.digital.analyse.format.TruthTableFormatterHex;
 import de.neemann.digital.analyse.format.TruthTableFormatterLaTeX;
 import de.neemann.digital.analyse.format.TruthTableFormatterTestCase;
-import de.neemann.digital.analyse.expression.Expression;
 import de.neemann.digital.analyse.expression.Variable;
-import de.neemann.digital.analyse.expression.NamedExpression;
-import de.neemann.digital.analyse.parser.Parser;
-import de.neemann.digital.builder.circuit.CircuitBuilder;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import org.json.JSONObject;
@@ -141,19 +137,8 @@ public final class Tables {
             t.tables.remove(p.getInt(TABLE_ID));
             return null;
         });
-        handlers.put("expr.createCircuit", p -> {
-            ArrayList<Expression> list = new Parser(p.getString("text")).parse();
-            CircuitBuilder cb = new CircuitBuilder(t.shapeFactory);
-            int n = 0;
-            for (Expression e : list) {
-                if (e instanceof NamedExpression)
-                    cb.addCombinatorial(((NamedExpression) e).getName(), ((NamedExpression) e).getExpression());
-                else
-                    cb.addCombinatorial(list.size() == 1 ? "Y" : "Y" + n, e);
-                n++;
-            }
-            return sidecar.addDocument(cb.createCircuit(), null);
-        });
+        handlers.put("expr.createCircuit", p ->
+                sidecar.addDocument(Equations.createCircuit(p.getString("text"), t.shapeFactory), null));
         return t;
     }
 
