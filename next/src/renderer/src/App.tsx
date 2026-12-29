@@ -143,11 +143,11 @@ export function App(): React.JSX.Element {
       {analysisOpen && <AnalysisView key={analysisSession} mode={analysisOpen} />}
       <CompareSheet />
       {shortcutsOpen && <ShortcutsSheet />}
-      {statsOpen && doc && <StatsSheet doc={doc} />}
-      {orderKind && doc && <OrderSheet doc={doc} kind={orderKind} />}
+      {statsOpen && doc && <StatsSheet key={doc.id} doc={doc} />}
+      {orderKind && doc && <OrderSheet key={`${doc.id}-${orderKind}`} doc={doc} kind={orderKind} />}
       {prompt && <PromptSheet key={prompt.title} />}
       <FolderTestsSheet />
-      {memoryOf !== null && doc?.sim && <MemorySheet doc={doc} element={memoryOf} />}
+      {memoryOf && doc?.sim?.run === memoryOf.run && <MemorySheet doc={doc} element={memoryOf.element} />}
       {helpFor !== null && <ComponentHelp name={helpFor} />}
       {dropping && <div className="drop-overlay">{t('dropToOpen')}</div>}
       <div className="toasts" role="status" aria-live="polite">
@@ -210,7 +210,7 @@ function SimBar({ doc }: { doc: DocState }): React.JSX.Element | null {
   if (pinWizard !== null && !sim)
     return (
       <div className="simbar wizard-banner" role="status">
-        <span className="msg">{t('pinWizardBanner', pinWizard)}</span>
+        <span className="msg">{t('pinWizardBanner', pinWizard.next)}</span>
         <button type="button" onClick={() => useStore.setState({ pinWizard: null })}>
           {t('close')}
         </button>

@@ -33,7 +33,11 @@ public final class Tables {
 
     private final HashMap<Integer, TruthTable> tables = new HashMap<>();
     private final ShapeFactory shapeFactory = new ShapeFactory(new ElementLibrary());
-    private int nextId = 1;
+    private final Sidecar sidecar;
+
+    private Tables(Sidecar sidecar) {
+        this.sidecar = sidecar;
+    }
 
     /**
      * Registers the request handlers
@@ -43,7 +47,7 @@ public final class Tables {
      * @return the table sessions
      */
     static Tables register(Sidecar sidecar, Map<String, Sidecar.Handler> handlers) {
-        Tables t = new Tables();
+        Tables t = new Tables(sidecar);
         handlers.put("table.new", p -> {
             TruthTable tt = new TruthTable();
             int inputs = Math.max(1, Math.min(MAX_INPUTS, p.optInt("inputs", 3)));
@@ -149,7 +153,7 @@ public final class Tables {
      * @return the description of the new table
      */
     JSONObject add(TruthTable tt) {
-        int id = nextId++;
+        int id = sidecar.newId();
         tables.put(id, tt);
         return describe(id);
     }

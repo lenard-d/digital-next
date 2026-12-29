@@ -83,7 +83,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       )
     case 'gifStop':
       if (!d?.sim) return
-      return run(simCall('sim.gifStop').then((r) => toast(t('gifSaved', (r as { frames: number }).frames))))
+      return run(simCall('sim.gifStop').then((r) => r && toast(t('gifSaved', (r as { frames: number }).frames))))
     case 'reloadLibrary':
       if (!d) return
       return run(core<LibNode>('lib.reload', { docId: d.id }).then((library) => st.setDoc(d.id, () => ({ library }))))
@@ -92,9 +92,11 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
         (async () => {
           const r = (await dn.openDialog({ directory: true })) as string[]
           if (!r[0]) return
-          st.set({ folderTests: { folder: r[0], files: null } })
+          const asked = { folder: r[0], files: null }
+          st.set({ folderTests: asked })
           const res = await core<{ files: FolderTestFile[] }>('test.folder', { folder: r[0] })
-          st.set({ folderTests: { folder: r[0], files: res.files } })
+          // The user can have closed the sheet or started another folder.
+          if (useStore.getState().folderTests === asked) st.set({ folderTests: { folder: r[0], files: res.files } })
         })(),
       )
     case 'undo':
@@ -166,7 +168,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }))
     case 'removePinNumbers': return void run(edit('edit.removePinNumbers', {}))
     case 'restoreFuses': return void run(edit('edit.restoreFuses', {}))
-    case 'pinWizard': return st.set({ pinWizard: 1 })
+    case 'pinWizard': return st.set({ pinWizard: { next: 1 } })
     case 'powerSupply':
       if (!d) return
       return run(core<{ text: string }>('edit.powerSupply', { docId: d.id }).then((r) => beginPaste(r.text)))

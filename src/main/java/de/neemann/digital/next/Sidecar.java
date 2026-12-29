@@ -52,13 +52,13 @@ public final class Sidecar {
     private final HashMap<Integer, DocumentSession> docs = new HashMap<>();
     private final HashMap<Integer, SnapshotRenderer> renderers = new HashMap<>();
     private final HashMap<Integer, Simulation> simulations = new HashMap<>();
-    private int nextDocId = 1;
+    private int nextId;
     private DocumentSession defaultDoc;
 
     /**
      * Starts the sidecar
      *
-     * @param args the arguments
+     * @param args the first id for documents, state machines and tables (optional)
      * @throws IOException IOException
      */
     public static void main(String[] args) throws IOException {
@@ -67,7 +67,7 @@ public final class Sidecar {
         System.setProperty("java.awt.headless", "true");
         prepareSettings();
 
-        Sidecar sidecar = new Sidecar(new Protocol(protocolOut));
+        Sidecar sidecar = new Sidecar(new Protocol(protocolOut), args.length > 0 ? Integer.parseInt(args[0]) : 1);
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         String line;
         while ((line = in.readLine()) != null) {
@@ -115,10 +115,20 @@ public final class Sidecar {
      * Creates a new sidecar
      *
      * @param protocol the protocol to write to
+     * @param firstId  the first id for documents, state machines and tables. After a crash, the next
+     *                 process must not reuse ids that the interface still knows from the one before.
      */
-    public Sidecar(Protocol protocol) {
+    public Sidecar(Protocol protocol, int firstId) {
         this.protocol = protocol;
+        this.nextId = firstId;
         registerHandlers();
+    }
+
+    /**
+     * @return an id that this process has not used before
+     */
+    int newId() {
+        return nextId++;
     }
 
     /**
@@ -365,7 +375,7 @@ public final class Sidecar {
      * @throws IOException IOException
      */
     JSONObject addDocument(Circuit circuit, File folder) throws IOException {
-        int id = nextDocId++;
+        int id = newId();
         DocumentSession d = new DocumentSession(id, circuit, folder);
         docs.put(id, d);
         renderers.put(id, new SnapshotRenderer());
@@ -393,7 +403,7 @@ public final class Sidecar {
     }
 
     private JSONObject openDoc(File file) throws IOException {
-        int id = nextDocId++;
+        int id = newId();
         DocumentSession d = new DocumentSession(id, file);
         docs.put(id, d);
         renderers.put(id, new SnapshotRenderer());

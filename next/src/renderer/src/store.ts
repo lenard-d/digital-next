@@ -16,6 +16,8 @@ export type Selection = { elements: number[]; wires: number[] }
 export const EMPTY_SEL: Selection = { elements: [], wires: [] }
 
 export type SimState = {
+  /** Number of this run. A new start gets a new one, so nothing from an earlier run acts on it. */
+  run: number
   micro: boolean
   running: boolean
   canStep: boolean
@@ -84,11 +86,11 @@ type Store = {
   /** A one-line question in a sheet, for example the prefix to add. */
   prompt: { title: string; label: string; value: string; onSubmit: (v: string) => void } | null
   orderKind: 'inputs' | 'outputs' | 'measurements' | null
-  /** Next pin number while the pin numbering mode is active. */
-  pinWizard: number | null
+  /** Next pin number while the pin numbering mode is active. Each click makes a new object; see numberPin(). */
+  pinWizard: { next: number } | null
   fixtureRows: number
-  /** RAM element shown in the memory view while the simulation runs. */
-  memoryOf: number | null
+  /** RAM element shown in the memory view, and the simulation run that it belongs to. */
+  memoryOf: { run: number; element: number } | null
   folderTests: { folder: string; files: FolderTestFile[] | null } | null
   helpFor: string | null
   toasts: Toast[]
@@ -189,6 +191,8 @@ export function useActiveDoc(): DocState | undefined {
 /** Fields belong to the active tab. */
 export const activeTabCloses = (s: Pick<Store, 'activeId' | 'closingTabs'>): boolean => s.activeId !== null && s.closingTabs.has(s.activeId)
 
+let nextRun = 1
+
 /** Applies a simulation frame to the document. */
 export function applyFrame(f: SimFrame): void {
   const st = useStore.getState()
@@ -204,6 +208,7 @@ export function applyFrame(f: SimFrame): void {
   const wires = f.wires ?? prev?.wires ?? doc.snapshot.wires
   st.setDoc(f.docId, () => ({
     sim: {
+      run: prev?.run ?? nextRun++,
       micro: f.micro,
       running: f.running,
       canStep: f.canStep,
