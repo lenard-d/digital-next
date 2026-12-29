@@ -272,7 +272,9 @@ public final class Sidecar {
                 o.put("title", t.getTranslatedName());
                 o.put("name", ve.getElementName());
                 o.put("help", t.getDescription(ve.getElementAttributes()));
-                o.put("attrs", AttributeCodec.describe(t.getAttributeList(), ve.getElementAttributes(), t));
+                JSONArray fields = AttributeCodec.describe(t.getAttributeList(), ve.getElementAttributes(), t);
+                MemoryFiles.describe(fields, d, index, ve.getElementAttributes());
+                o.put("attrs", fields);
             }
             return o;
         });
@@ -284,6 +286,15 @@ public final class Sidecar {
             else
                 d.setElementAttributes(index, p.getJSONObject("values"));
             return snapshot(d);
+        });
+        handlers.put("doc.loadMemory", p -> {
+            DocumentSession d = editable(p);
+            MemoryFiles.transfer(d, p, false);
+            return snapshot(d);
+        });
+        handlers.put("doc.saveMemory", p -> {
+            MemoryFiles.transfer(editable(p), p, true);
+            return JSONObject.NULL;
         });
         handlers.put("doc.symbol", p -> {
             DocumentSession d = doc(p);

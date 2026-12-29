@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AttrInfo } from '../protocol'
 import { dn } from '../api'
+import { MemoryFiles } from './MemoryFiles'
 import { t } from '../../../shared/i18n'
 
 type Props = { id: string; a: AttrInfo; onChange: (v: unknown) => void }
@@ -49,7 +50,11 @@ export function AttrEditor({ id, a, onChange }: Props): React.JSX.Element {
     case 'testcase':
       return <AreaEditor id={id} a={a} onChange={onChange} rows={12} code />
     case 'data':
-      return <DataEditor id={id} a={a} onChange={onChange} />
+      return (
+        <MemoryFiles target={a.memory} key={`${a.memory?.docId}:${a.memory?.element}`}>
+          <DataEditor id={id} a={a} onChange={onChange} />
+        </MemoryFiles>
+      )
     case 'color':
       return <ColorEditor id={id} a={a} onChange={onChange} />
     case 'file':

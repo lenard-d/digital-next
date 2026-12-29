@@ -113,6 +113,7 @@ export type AttrInfo = {
   suggestions?: number[]
   min?: number
   max?: number
+  memory?: { docId: number; element: number; revision: number; bits: number; preload: boolean }
   directory?: boolean
   isDefault?: boolean
   default?: string

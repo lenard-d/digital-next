@@ -38,6 +38,7 @@ public class ByteArrayFromValueArray implements ByteArray {
 
     @Override
     public void set(int addr, int aByte) {
+        valueArray.checkByteAddress(addr);
         int a = addr / div;
         int b = addr % div;
 

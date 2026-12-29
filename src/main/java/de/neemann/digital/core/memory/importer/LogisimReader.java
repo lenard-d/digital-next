@@ -64,7 +64,8 @@ public class LogisimReader implements ValueArrayReader {
                         t.nextToken();
                         if (t.sval == null)
                             throw new IOException("invalid token in line " + t.lineno());
-                        long v = getHexLong(t.sval);
+                        long v = getHexLong(t.sval, valueArray);
+                        valueArray.checkLiteral(vStr, 0, 10);
                         int reps = (int) Bits.decode(vStr, 0, 10);
                         for (int i = 0; i < reps; i++) {
                             valueArray.set(pos, v);
@@ -72,7 +73,7 @@ public class LogisimReader implements ValueArrayReader {
                         }
                     } else {
                         t.pushBack();
-                        valueArray.set(pos, getHexLong(vStr));
+                        valueArray.set(pos, getHexLong(vStr, valueArray));
                         pos++;
                     }
                 } catch (Bits.NumberFormatException e) {
@@ -82,11 +83,12 @@ public class LogisimReader implements ValueArrayReader {
         }
     }
 
-    private long getHexLong(String vStr) throws Bits.NumberFormatException {
+    private long getHexLong(String vStr, ValueArray valueArray) throws Bits.NumberFormatException {
         int p = 0;
         if (vStr.length() > 2 && vStr.charAt(0) == '0' && (vStr.charAt(1) == 'x' || vStr.charAt(1) == 'X'))
             p = 2;
 
+        valueArray.checkLiteral(vStr, p, 16);
         return Bits.decode(vStr, p, 16);
     }
 
