@@ -88,11 +88,17 @@ final class TransitionPlace {
             float y = clamp(s.getPos().getYFloat(), p.getYFloat() - LABEL_HEIGHT, p.getYFloat());
             if (s.getPos().sub(new VectorFloat(x, y)).len() < r)
                 return false;
-            for (int i = 0; i <= SAMPLES; i++) {
+            VectorFloat previous = start;
+            for (int i = 1; i <= SAMPLES; i++) {
                 float t = i / (float) SAMPLES;
                 VectorFloat q = start.mul((1 - t) * (1 - t)).add(control.mul(2 * t * (1 - t))).add(end.mul(t * t));
-                if (s.getPos().sub(q).len() < r + GAP)
+                // On long arrows a whole state can fit between two samples.
+                VectorFloat segment = q.sub(previous);
+                float squared = segment.mul(segment);
+                float u = squared == 0 ? 0 : clamp(s.getPos().sub(previous).mul(segment) / squared, 0, 1);
+                if (s.getPos().sub(previous.add(segment.mul(u))).len() < r + GAP)
                     return false;
+                previous = q;
             }
         }
         return true;

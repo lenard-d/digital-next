@@ -79,6 +79,12 @@ public class TransitionPlaceTest extends TestCase {
         assertTrue(Math.hypot(back[0] - again[0], back[1] - again[1]) > 40);
     }
 
+    public void testLongArrowCrossingAStateBetweenSamples() {
+        double[][] places = {{0, 0}, {1170, 0}, {6540, 0}};
+        double[] mid = add(machine(places), new ArrayList<>(), 0, 2);
+        assertTrue(distance(places[0], places[2], mid, places[1]) > R + 10);
+    }
+
     public void testFreeWayIsUnchanged() {
         double[] straight = add(machine(ROW), new ArrayList<>(), 0, 1);
         assertEquals(150, straight[0], 0);
