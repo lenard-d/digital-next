@@ -1,6 +1,7 @@
 import type { DocState } from '../store'
 import { useValues } from './values'
 import { Timing } from './Timing'
+import { SaveSamples } from './SaveSamples'
 import { t } from '../../../shared/i18n'
 
 /** Live values of named signals and their timing diagram while the simulation runs. */
@@ -11,6 +12,9 @@ export function ValuesPanel({ doc }: { doc: DocState }): React.JSX.Element {
   return (
     <div className="values">
       <table className="data-table current">
+        <caption style={{ captionSide: 'bottom', paddingTop: 'var(--space-2)' }}>
+          <SaveSamples docId={doc.id} recording={v} />
+        </caption>
         <tbody>
           {v.names.map((n, i) => (
             <tr key={n}>

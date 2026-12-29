@@ -236,7 +236,14 @@ public class ValueTable extends Observable implements Iterable<TestRow> {
         saveCSV(w, null);
     }
 
-    void saveCSV(BufferedWriter w, ColumnInfo[] columnInfo) throws IOException {
+    /**
+     * Writes formatted samples and closes the writer.
+     *
+     * @param w destination
+     * @param columnInfo signal formats, or null for raw values
+     * @throws IOException if the writer fails
+     */
+    public void saveCSV(BufferedWriter w, ColumnInfo[] columnInfo) throws IOException {
         try {
             w.write("\"step\"");
             for (String s : names)

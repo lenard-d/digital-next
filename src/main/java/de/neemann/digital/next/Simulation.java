@@ -156,6 +156,10 @@ public final class Simulation implements StatusInterface {
             d.modify(m);
             return sidecar.snapshot(d);
         });
+        handlers.put("sim.saveCsv", p -> {
+            sidecar.doc(p).getTimingCsv().save(new File(p.getString("path")), p.getJSONArray("rows"));
+            return JSONObject.NULL;
+        });
         handlers.put("sim.fixtureRow", p -> new JSONObject().put("rows", sim(sidecar, p).addFixtureRow()));
         handlers.put("sim.fixtureDone", p -> new JSONObject().put("text", sim(sidecar, p).fixtureText()));
         handlers.put("sim.gifStart", p -> sim(sidecar, p).gifStart(new File(p.getString("path")), p.optInt("delay", GIF_DELAY_MS)));
@@ -548,6 +552,7 @@ public final class Simulation implements StatusInterface {
             f.put("status", status);
         if (!sentSignals) {
             sentSignals = true;
+            doc.setTimingCsv(new TimingCsv(signals));
             JSONArray names = new JSONArray();
             JSONArray bits = new JSONArray();
             for (Signal sig : signals) {
