@@ -38,6 +38,10 @@ test('after a crash of the core all circuits keep their unsaved work', async () 
     await expect(win.locator('.analysis tbody td.cell').first()).toHaveText('1')
     await win.locator('.analysis .create-row .primary').click()
     await expect(win.locator('.tab')).toHaveCount(2)
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = async () => ({ response: 2, checkboxChecked: false })
+    })
+    await win.keyboard.press('Escape')
     await expect(win.locator('.analysis')).toHaveCount(0)
 
     // Text that is still in the field stays there.

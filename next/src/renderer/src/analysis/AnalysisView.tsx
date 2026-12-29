@@ -6,7 +6,7 @@ import type { KMap, Snapshot } from '../protocol'
 import { t } from '../../../shared/i18n'
 import { TableEdits } from './TableEdits'
 import { KMapView } from './KMapView'
-import { closeTableSheet, confirmCloseTable, discardTable, editTable, endTableSession, exportTable, hideTableSheet, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
+import { closeTableSheet, discardTable, editTable, endTableSession, exportTable, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
 import { CloseIcon } from '../shell/Icon'
 
 type Tab = 'table' | 'kmap'
@@ -84,6 +84,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
     run(
       editTable(method, params).then((r) => {
         setData(r)
+        setCreated(false)
         const { row, out } = cursorRef.current
         if (row >= r.rows.length || out >= r.outputs.length) {
           setCursor({ row: Math.max(0, Math.min(row, r.rows.length - 1)), out: Math.max(0, Math.min(out, r.outputs.length - 1)) })
@@ -92,21 +93,24 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
       }),
     )
 
-  const [session] = useState(() => useStore.getState().analysisSession)
+  /** A circuit was created since the last edit of the table. */
+  const [created, setCreated] = useState(false)
+  // As in the original, the table stays open, so that another form of the circuit can follow.
   const openNewDoc = async (s: Snapshot): Promise<void> => {
     useStore.getState().addDoc(s)
     const lib = await core('lib.tree', { docId: s.docId })
     useStore.getState().setDoc(s.docId, () => ({ library: lib as DocState['library'] }))
-    // Not a sheet that the user opened in the meantime.
-    if (useStore.getState().analysisSession === session) hideTableSheet()
+    setError(null)
+    setCreated(true)
   }
 
-  // The sheet closes when the new circuit is there. It takes no input until then, because that would be lost.
+  // The sheet takes no input until the new circuit is there, so the circuit and the table fit together.
   const [creating, setCreating] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
   const focusBefore = useRef<Element | null>(null)
   const whileLocked = async (work: () => Promise<void>): Promise<void> => {
     focusBefore.current = document.activeElement
+    setCreated(false)
     setCreating(true)
     try {
       await work()
@@ -124,12 +128,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
 
   const fromExpression = (): void => {
     if (!expr.trim()) return
-    run(
-      whileLocked(async () => {
-        // The new circuit does not come from the table, so the table would be lost.
-        if (await confirmCloseTable()) await core<Snapshot>('expr.createCircuit', { text: expr }).then(openNewDoc)
-      }).catch((e: Error) => setError(e.message)),
-    )
+    run(whileLocked(() => core<Snapshot>('expr.createCircuit', { text: expr }).then(openNewDoc)).catch((e: Error) => setError(e.message)))
   }
 
   const nIn = data?.inputs.length ?? 0
@@ -251,6 +250,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
               <button type="button" onClick={fromExpression}>{t('createCircuit')}</button>
             </div>
             <p className="muted small">{t('exprHint')}</p>
+            <p className="small created" role="status">{created && t('circuitCreated')}</p>
           </section>
           {data && tab === 'table' && (
             <div className="table-pane">
