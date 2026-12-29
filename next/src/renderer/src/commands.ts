@@ -11,6 +11,7 @@ import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/ins
 import { core, dn } from './api'
 import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
+import { showLongestPath } from './path/LongestPath'
 import { isTyping, modalOpen } from './canvas/Canvas'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
 import { setAutoSave } from './shell/autoSave'
@@ -183,7 +184,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       )
     case 'pathLen':
       if (!d) return
-      return run(core<{ value: number }>('analyse.pathLen', { docId: d.id }).then((r) => toast(t('pathLenResult', r.value))))
+      return run(showLongestPath(d))
     case 'speedTest':
       if (!d) return
       return run(core<{ value: number }>('analyse.speed', { docId: d.id }).then((r) => toast(t('speedResult', (r.value / 1000).toFixed(1)))))

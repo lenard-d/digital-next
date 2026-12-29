@@ -10,6 +10,7 @@ import type { ElementInfo, Snapshot, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
 import { t } from '../../../shared/i18n'
 import { dn } from '../api'
+import { PathMarks } from '../path/LongestPath'
 
 /**
  * Feel values. Found by trial on a trackpad and a notched mouse wheel.
@@ -648,6 +649,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           {wirePreview && <polyline className="wire-preview" points={wirePreview.map((q) => `${q.x},${q.y}`).join(' ')} />}
           {gesture.type === 'wire' && wireTarget(gesture.end) && <circle className="wire-target" cx={gesture.end.x} cy={gesture.end.y} r={7} />}
           {hover && !sim && gesture.type === 'none' && !floating && <circle className="pin-hover" cx={hover.x} cy={hover.y} r={6} />}
+          <PathMarks doc={doc} />
           {marquee && (
             <rect className="marquee" x={marquee[0]} y={marquee[1]} width={marquee[2] - marquee[0]} height={marquee[3] - marquee[1]} />
           )}

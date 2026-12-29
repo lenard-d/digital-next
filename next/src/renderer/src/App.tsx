@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { TabStrip } from './shell/TabStrip'
 import { activeDoc, useActiveDoc, useActiveMachine, useStore, applyFrame, toast, type DocState, type MachineTab } from './store'
 import { Canvas } from './canvas/Canvas'
+import { PathBar } from './path/LongestPath'
 import { Palette } from './palette/Palette'
 import { Inspector } from './inspector/Inspector'
 import { applySnapshot, closeAll, run, showSimError, openPath, refreshFromDisk } from './actions'
@@ -127,6 +128,7 @@ export function App(): React.JSX.Element {
         <main className="center">
           {doc ? (
             <>
+              <PathBar doc={doc} />
               <SimBar doc={doc} />
               <Canvas key={doc.id} doc={doc} />
               {panelOpen && <BottomPanel doc={doc} />}
