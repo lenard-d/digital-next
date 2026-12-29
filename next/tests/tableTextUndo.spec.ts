@@ -1,10 +1,15 @@
 import { expect, test } from '@playwright/test'
-import { resolve } from 'node:path'
+import { copyFileSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { clickElement, command, elementIndex, launch, quit } from './app'
 
 test('text undo in the truth table does not reach the fields behind it', async () => {
   const { app, win } = await launch()
-  await command(app, 'openPath', resolve(__dirname, '../../docs/demo/Mehrheit.dig'))
+  // Auto save writes the edits, so the test works on a copy.
+  const file = join(mkdtempSync(join(tmpdir(), 'dn-text-undo-')), 'Mehrheit.dig')
+  copyFileSync(resolve(__dirname, '../../docs/demo/Mehrheit.dig'), file)
+  await command(app, 'openPath', file)
   const element = await elementIndex(win, 'In', 'A')
   await clickElement(win, element)
   const label = win.locator('#attr-Label')
