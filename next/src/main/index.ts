@@ -14,6 +14,10 @@ const isMac = process.platform === 'darwin'
  */
 const background = process.env.DN_BACKGROUND === '1'
 if (background && isMac) app.setActivationPolicy('accessory')
+// Without a graphics card (CI, Xvfb) Chromium's graphics process fails at start and restarts in software
+// mode. In about 3 of 100 starts the app then never draws a frame, and a test waits until its time-out.
+// Software mode from the start avoids this restart.
+if (background) app.disableHardwareAcceleration()
 // Automated runs use their own data folder: they never touch the user's recent files or
 // window state, and they run next to an open Digital Next.
 if (background) app.setPath('userData', join(app.getPath('temp'), `digital-next-test-${process.pid}`))
