@@ -97,7 +97,8 @@ final class MemoryFiles {
         try (BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.ISO_8859_1)) {
             String line;
             while ((line = reader.readLine()) != null)
-                last = line;
+                if (!line.isBlank())
+                    last = line;
         }
         if (last.startsWith(":") && !last.startsWith("01", 7))
             throw new IllegalArgumentException("memoryFormat");
