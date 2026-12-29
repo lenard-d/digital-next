@@ -1,13 +1,13 @@
 import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
-import type { LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
+import type { CpuRun, LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
 import { extractionError, extractionResult, t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
 import { openTableSheet, type Table } from './analysis/tableSheet'
 import { restoreDoc } from './recovery'
 
-function fileName(path: string | null): string {
+export function fileName(path: string | null): string {
   if (!path) return t('untitled')
   // The tab shows the name without ".dig"; the full path is in the tooltip.
   return (path.split(/[\\/]/).pop() ?? path).replace(/\.dig$/i, '')
@@ -309,10 +309,11 @@ export async function numberPin(element: number): Promise<void> {
 
 // ---------- simulation ----------
 
-export async function startSim(micro = false): Promise<void> {
+/** `cpu` runs the program of a CPU comparison until its first difference. */
+export async function startSim(micro = false, cpu?: CpuRun): Promise<void> {
   const d = activeDoc()
   if (!d) return
-  const r = await core<SimFrame | SimError>('sim.start', { docId: d.id, micro })
+  const r = await core<SimFrame | SimError>('sim.start', { docId: d.id, micro, cpu })
   if ('error' in r) {
     showSimError(d.id, r)
     return
@@ -320,6 +321,7 @@ export async function startSim(micro = false): Promise<void> {
   // Without the old simulation, the frame starts a new run.
   useStore.getState().setDoc(d.id, () => ({ selection: EMPTY_SEL, error: null, sim: null }))
   applyFrame(r)
+  if (cpu) return // its panel stays open
   // Circuits with a terminal or keyboard show their panel right away.
   if (r.io && r.io.length > 0) useStore.setState({ panelOpen: true, panelTab: 'io' })
   else if (r.displays && r.displays.length > 0) useStore.setState({ panelOpen: true, panelTab: 'displays' })

@@ -4,6 +4,7 @@ import { TestPanel } from './TestPanel'
 import { ValuesPanel } from './ValuesPanel'
 import { IoPanel } from './IoPanel'
 import { DisplayPanel } from './DisplayPanel'
+import { CpuPanel } from '../cpu/CpuPanel'
 import { t } from '../../../shared/i18n'
 
 /** Panel below the canvas: test results and measured values. */
@@ -19,6 +20,11 @@ export function BottomPanel({ doc }: { doc: DocState }): React.JSX.Element {
         <button type="button" role="tab" aria-selected={tab === 'values'} onClick={() => set({ panelTab: 'values' })}>
           {t('measurements')}
         </button>
+        {doc.cpu && (
+          <button type="button" role="tab" aria-selected={tab === 'cpu'} onClick={() => set({ panelTab: 'cpu' })}>
+            {t('cpuTab')}
+          </button>
+        )}
         {doc.sim?.io && doc.sim.io.length > 0 && (
           <button type="button" role="tab" aria-selected={tab === 'io'} onClick={() => set({ panelTab: 'io' })}>
             {t('terminal')}
@@ -35,7 +41,7 @@ export function BottomPanel({ doc }: { doc: DocState }): React.JSX.Element {
         </button>
       </header>
       <div className="panel-body">
-        {tab === 'tests' ? <TestPanel doc={doc} /> : tab === 'io' ? <IoPanel doc={doc} /> : tab === 'displays' ? <DisplayPanel doc={doc} /> : <ValuesPanel doc={doc} />}
+        {tab === 'tests' ? <TestPanel doc={doc} /> : tab === 'cpu' && doc.cpu ? <CpuPanel doc={doc} /> : tab === 'io' ? <IoPanel doc={doc} /> : tab === 'displays' ? <DisplayPanel doc={doc} /> : <ValuesPanel doc={doc} />}
       </div>
     </section>
   )

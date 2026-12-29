@@ -812,6 +812,67 @@ input.readonly {
 .tests.stale .test-case {
   opacity: 0.55;
 }
+/* Comparison with a correct CPU, see cpu/CpuPanel.tsx */
+.cpu-check fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+.cpu-check label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 168px;
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.cpu-check select {
+  font-size: var(--text-md);
+  color: var(--fg);
+}
+.cpu-check p {
+  margin: var(--space-2) 0 0;
+}
+.cpu-result button {
+  margin-top: var(--space-2);
+}
+.cpu-check .data-table {
+  margin: var(--space-2) 0;
+}
+.cpu-check .data-table th,
+.cpu-check .data-table td {
+  text-align: left;
+}
+.cpu-check .data-table tr.fail td {
+  background: var(--danger-soft);
+}
+.cpu-check.stale .cpu-result {
+  opacity: 0.55;
+}
+.cpu-check details {
+  margin-top: var(--space-3);
+}
+.cpu-check code,
+.cpu-check pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.cpu-sentence {
+  font-size: var(--text-lg);
+}
+.cpu-sentence code {
+  font-size: inherit;
+}
+.cpu-sentence.ok {
+  color: var(--ok);
+}
+.cpu-problem {
+  color: var(--danger);
+}
 .test-case {
   border-top: 1px solid var(--border);
 }

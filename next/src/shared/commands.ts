@@ -16,7 +16,7 @@ export type CommandId =
   | 'renameSignal'
   | 'nextTab' | 'previousTab'
   | 'simStart' | 'simMicro' | 'simStop' | 'simStep' | 'simRunToBreak' | 'simClock'
-  | 'runTests' | 'values' | 'graph'
+  | 'runTests' | 'compareCpu' | 'values' | 'graph'
   | 'truthTable' | 'stats' | 'pathLen' | 'speedTest' | 'fsm' | 'tableEditor' | 'expression' | 'openClassic'
   | 'labelPins' | 'addPrefix' | 'removePrefix' | 'removePinNumbers' | 'pinWizard' | 'powerSupply' | 'restoreFuses'
   | 'orderInputs' | 'orderOutputs' | 'orderMeasurements' | 'inputsToDefault' | 'fixtureRow' | 'fixtureDone'
@@ -147,6 +147,7 @@ export const MENUS: MenuSpec[] = [
       'separator',
       { id: 'runTests', label: 'runTests', accelerator: 'CmdOrCtrl+T' },
       { id: 'runFolderTests', label: 'runFolderTests', accelerator: 'CmdOrCtrl+Shift+T' },
+      { id: 'compareCpu', label: 'compareCpu' },
       { id: 'values', label: 'values', accelerator: 'CmdOrCtrl+Shift+M' },
       { id: 'graph', label: 'graph', accelerator: 'CmdOrCtrl+Shift+G' },
     ],
