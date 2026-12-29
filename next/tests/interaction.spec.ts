@@ -237,6 +237,28 @@ test('state machine file: the add button places a free state and focuses its nam
   await quit(app)
 })
 
+test('state machine: export the diagram as an SVG file for paper', async () => {
+  const { app, win } = await launch()
+  await command(app, 'openPath', require('node:path').resolve(__dirname, '../../src/main/fsm/rotDecoderMealy.fsm'))
+  const states = await win.locator('.fsm-state').count()
+  expect(states).toBeGreaterThan(2)
+  const path = require('node:path').join(require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'dn-fsm-')), 'Übung.svg')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, path)
+  await command(app, 'exportSvg')
+  await expect(win.locator('.toast')).toContainText('Übung.svg')
+  const text: string = require('node:fs').readFileSync(path, 'utf8')
+  const file = await win.evaluate((xml) => {
+    const d = new DOMParser().parseFromString(xml, 'image/svg+xml')
+    return { root: d.documentElement.nodeName, errors: d.querySelectorAll('parsererror').length, circles: d.querySelectorAll('circle').length }
+  }, text)
+  expect(file).toEqual({ root: 'svg', errors: 0, circles: states })
+  // black and white only, independent of the theme
+  expect([...new Set(text.match(/#[0-9a-f]{6}/g))].sort()).toEqual(['#000000', '#ffffff'])
+  await quit(app)
+})
+
 test('state machine files open in their own tabs next to circuits', async () => {
   const { app, win } = await launch()
   await command(app, 'new')

@@ -9,7 +9,7 @@ import type { FolderTestFile, LibNode, Snapshot } from './protocol'
 import { t } from '../../shared/i18n'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
 import { core, dn } from './api'
-import { exportImage, exportHdl, exportZip } from './exporting'
+import { exportImage, exportHdl, exportMachine, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
@@ -221,6 +221,9 @@ function runMachineCommand(id: string, m: MachineTab): boolean {
       return true
     case 'saveAs':
       run(saveMachine(m, true))
+      return true
+    case 'exportSvg':
+      run(exportMachine(m))
       return true
     case 'closeTab':
       run(closeMachine(m))

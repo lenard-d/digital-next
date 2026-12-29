@@ -1,5 +1,7 @@
 import { core, dn } from './api'
-import { activeDoc, toast } from './store'
+import { activeDoc, toast, type MachineTab } from './store'
+import { machineTitle } from './fsm/machines'
+import { fsmSvg } from './fsm/svg'
 import { t } from '../../shared/i18n'
 
 function baseName(file: string | null, ext: string): string {
@@ -18,6 +20,16 @@ export async function exportImage(kind: 'svg' | 'png' | 'pngLarge'): Promise<voi
   })) as string | null
   if (!path) return
   await core('export.image', { docId: d.id, path, kind })
+  toast(t('exported', path.split(/[\\/]/).pop()!))
+}
+
+/** Exports the state diagram as an SVG image for paper. */
+export async function exportMachine(m: MachineTab): Promise<void> {
+  if (!m.fsm.states.length) return toast(t('fsmEmptyTitle'), 'error')
+  const name = machineTitle(m).replace(/\.fsm$/i, '')
+  const path = (await dn.saveDialog({ defaultPath: `${name}.svg`, filters: [{ name: 'SVG', extensions: ['svg'] }] })) as string | null
+  if (!path) return
+  await core('fsm.export', { path, svg: fsmSvg(m.fsm, name) })
   toast(t('exported', path.split(/[\\/]/).pop()!))
 }
 
