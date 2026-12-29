@@ -183,6 +183,7 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 | Neue Wahrheitstabelle, `.tru` laden und sichern | besser | ⌥⌘T. |
 | Minimierte Ausdrücke | gleich | |
 | KV-Diagramm | besser | Überdeckungen farbig. |
+| Minimierung nach Quine-McCluskey | neu | Schritt für Schritt wie auf Papier, bis 4 Eingänge. |
 | Schaltung erzeugen (normal, NAND, NOR, 2/3 Eingänge) | gleich | |
 | Mit JK-Flip-Flops, mit LUTs | gleich | |
 | Ausdruck → Schaltung | besser | Feld im Blatt (⌥⌘E), Hilfe zu Operatoren. |

@@ -1,0 +1,88 @@
+.minimize {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+}
+.minimize p {
+  margin: 0;
+  max-width: 62ch;
+  line-height: 1.5;
+}
+.minimize .segmented {
+  flex-wrap: wrap;
+}
+.minimize-step {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+.minimize-step .table-scroll {
+  max-width: 100%;
+  max-height: 48vh;
+}
+.minimize .data-table th {
+  background: var(--bg-raised);
+}
+.minimize .data-table tbody th {
+  position: static;
+}
+.minimize .data-table tbody th[rowspan] {
+  vertical-align: top;
+}
+.minimize .data-table :is(td, tbody th, tfoot th) {
+  border-bottom: none;
+}
+/* A line between the groups, not under each row. */
+.minimize .data-table :is(tbody + tbody, tfoot) tr:first-child > * {
+  border-top: 1px solid var(--border);
+}
+.minimize .data-table .text {
+  text-align: left;
+}
+.minimize-rounds {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+.minimize-rounds .rows {
+  text-align: left;
+}
+.minimize-rounds .mark {
+  color: var(--ok);
+}
+.minimize-rounds .mark strong {
+  color: var(--accent);
+}
+.minimize-cover :is(th, td):not(.text) {
+  min-width: 26px;
+  padding-inline: var(--space-1);
+}
+.minimize .minimize-cover tbody .essential > * {
+  background: var(--accent-soft);
+}
+.minimize-cover .alone {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  line-height: 1;
+}
+.minimize-cover tfoot td:not(.text) {
+  color: var(--ok);
+}
+.minimize .minimize-result {
+  font-size: var(--text-lg);
+  max-width: 100%;
+  user-select: text;
+}
+.minimize-solutions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
