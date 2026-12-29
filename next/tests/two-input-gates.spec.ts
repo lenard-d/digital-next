@@ -9,7 +9,7 @@ test('truth table: create a circuit from one kind of gate with two inputs', asyn
   await expect(win.locator('.analysis .expr')).toContainText('∧')
   await win.screenshot({ path: 'test-results/two-input-gates.png' })
   await win.locator('.analysis .create-row button', { hasText: /NAND.*2|NAND.*two/ }).click()
-  await expect(win.locator('.analysis')).toHaveCount(0)
+  await expect(win.locator('.tab')).toHaveCount(1)
   const names = await win.evaluate(() => {
     type S = { activeId: number; docs: { id: number; snapshot: { elements: { name: string }[] } }[] }
     const s = (window as unknown as { __dnState: () => S }).__dnState()
