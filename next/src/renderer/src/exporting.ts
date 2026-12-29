@@ -1,5 +1,5 @@
 import { core, dn } from './api'
-import { activeDoc, toast, type MachineTab } from './store'
+import { activeDoc, activeMachine, toast, type MachineTab } from './store'
 import { machineTitle } from './fsm/machines'
 import { fsmSvg } from './fsm/svg'
 import { t } from '../../shared/i18n'
@@ -9,8 +9,10 @@ function baseName(file: string | null, ext: string): string {
   return `${name}.${ext}`
 }
 
-/** Exports the circuit as an image with Digital's own exporter, so it looks like the original export. */
+/** Exports the circuit as an image with Digital's own exporter, so it looks like the original export. A state machine tab exports its diagram. */
 export async function exportImage(kind: 'svg' | 'png' | 'pngLarge'): Promise<void> {
+  const m = activeMachine()
+  if (m && kind === 'svg') return exportMachine(m)
   const d = activeDoc()
   if (!d) return
   const ext = kind === 'svg' ? 'svg' : 'png'
@@ -24,7 +26,7 @@ export async function exportImage(kind: 'svg' | 'png' | 'pngLarge'): Promise<voi
 }
 
 /** Exports the state diagram as an SVG image for paper. */
-export async function exportMachine(m: MachineTab): Promise<void> {
+async function exportMachine(m: MachineTab): Promise<void> {
   if (!m.fsm.states.length) return toast(t('fsmEmptyTitle'), 'error')
   const name = machineTitle(m).replace(/\.fsm$/i, '')
   const path = (await dn.saveDialog({ defaultPath: `${name}.svg`, filters: [{ name: 'SVG', extensions: ['svg'] }] })) as string | null

@@ -3,9 +3,9 @@ import { run } from '../actions'
 import { useStore, type MachineTab } from '../store'
 import { t } from '../../../shared/i18n'
 import type { FsmState as FState, FsmTransition as FTrans } from '../protocol'
+import { curvePath, transCurve, type P } from './curve'
 import { machineEdit } from './machines'
 import { fitView } from './fit'
-import { curvePath, transCurve, type P } from './curve'
 
 type Sel = { kind: 'state' | 'trans'; i: number } | null
 
