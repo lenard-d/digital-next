@@ -207,7 +207,7 @@ export function FsmEditor({ tab }: { tab: MachineTab }): React.JSX.Element {
                   const c = g.type === 'moveTrans' && g.i === i ? g.p : { x: tr.x, y: tr.y }
                   return (
                     <g key={i} className={sel?.kind === 'trans' && sel.i === i ? 'fsm-trans selected' : 'fsm-trans'}>
-                      <path d={curvePath(transCurve(a, b, c))} markerEnd="url(#fsm-arrow)" />
+                      <path d={transPath(a, b, c)} markerEnd="url(#fsm-arrow)" />
                       <circle cx={c.x} cy={c.y} r={5} className="fsm-handle" />
                       <text x={c.x} y={c.y - 10} className="fsm-label">
                         {tr.condition || '—'}
@@ -259,6 +259,11 @@ export function FsmEditor({ tab }: { tab: MachineTab }): React.JSX.Element {
         </div>
     </div>
   )
+}
+
+/** Curve from state a to state b through the control point c, ending on the circles. */
+function transPath(a: FState, b: FState, c: P): string {
+  return curvePath(transCurve(a, b, c))
 }
 
 function Field({ label, value, onCommit, mono, autoFocus }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean; autoFocus?: boolean }): React.JSX.Element {
