@@ -69,6 +69,9 @@ public final class DocumentSession {
     private Circuit opened;
     /** The version that last removed or reordered parts. */
     private int numbering;
+    private final WireNumbers wireNumbers = new WireNumbers();
+    /** The wires before the edit that runs now. */
+    private final ArrayList<Wire> wiresBefore = new ArrayList<>();
 
     /**
      * Creates a new document session
@@ -208,8 +211,9 @@ public final class DocumentSession {
     public void modify(Modification<Circuit> m) throws ModifyException {
         if (m == null)
             return;
-        undo.apply(m);
+        undo.apply(new WatchedModification(m));
         version++;
+        wireNumbers.record(version, wiresBefore, getCircuit().getWires());
     }
 
     /**
@@ -226,6 +230,14 @@ public final class DocumentSession {
      */
     void partsRenumbered() {
         numbering = version;
+        wireNumbers.clear(version);
+    }
+
+    /**
+     * @return follows the numbers of the wires through edits
+     */
+    WireNumbers getWireNumbers() {
+        return wireNumbers;
     }
 
     /**
@@ -656,6 +668,30 @@ public final class DocumentSession {
      */
     public static List<Key> getCircuitKeys() {
         return CircuitComponent.getAttrList();
+    }
+
+    /**
+     * Keeps the wire objects from before an edit. An edit moves these objects, and the circuit
+     * then replaces them by new ones in a new order.
+     */
+    private final class WatchedModification implements Modification<Circuit> {
+        private final Modification<Circuit> m;
+
+        private WatchedModification(Modification<Circuit> m) {
+            this.m = m;
+        }
+
+        @Override
+        public void modify(Circuit circuit) throws ModifyException {
+            wiresBefore.clear();
+            wiresBefore.addAll(circuit.getWires());
+            m.modify(circuit);
+        }
+
+        @Override
+        public String toString() {
+            return m.toString();
+        }
     }
 
     /**

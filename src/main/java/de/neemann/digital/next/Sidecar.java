@@ -154,10 +154,14 @@ public final class Sidecar {
      */
     private boolean isOutdated(JSONObject p) {
         DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
-        if (d != null && p.has("copied") && p.getInt("copied") != d.getVersion())
+        if (d == null || !p.has("version"))
+            return false;
+        if (p.has("copied") && p.getInt("copied") != d.getVersion())
             return true;
-        boolean namesParts = p.optInt("element", -1) >= 0 || !selection(p).isEmpty();
-        return d != null && namesParts && p.has("version") && p.getInt("version") < d.getNumbering();
+        int version = p.getInt("version");
+        ItemSelection sel = ItemSelection.fromJson(p.optJSONArray("elements"), p.optJSONArray("wires"));
+        boolean namesParts = p.optInt("element", -1) >= 0 || !sel.isEmpty();
+        return (namesParts && version < d.getNumbering()) || (sel.hasWires() && !d.getWireNumbers().knows(version));
     }
 
     /**
@@ -467,6 +471,7 @@ public final class Sidecar {
         JSONObject o = renderer(d).render(d, d.getCircuit(), SyncAccess.NOSYNC, null);
         o.put(DOC_ID, d.getId());
         o.put("numbering", d.getNumbering());
+        o.put("wireMap", d.getWireNumbers().changesToSend(d.getVersion(), d.getCircuit().getWires().size()));
         o.put("version", d.getVersion());
         o.put("revision", d.getRevision());
         o.put("file", d.getFile() == null ? JSONObject.NULL : d.getFile().getPath());
@@ -482,8 +487,10 @@ public final class Sidecar {
         return o;
     }
 
-    private static ItemSelection selection(JSONObject p) {
-        return ItemSelection.fromJson(p.optJSONArray("elements"), p.optJSONArray("wires"));
+    /** The selected items. Edits since the version of the request can have changed the wire numbers. */
+    private ItemSelection selection(JSONObject p) {
+        ItemSelection sel = ItemSelection.fromJson(p.optJSONArray("elements"), p.optJSONArray("wires"));
+        return p.has("version") ? sel.follow(doc(p).getWireNumbers(), p.getInt("version")) : sel;
     }
 
     /**
