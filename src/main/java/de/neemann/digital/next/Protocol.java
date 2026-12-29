@@ -8,6 +8,7 @@ package de.neemann.digital.next;
 import org.json.JSONObject;
 
 import java.io.PrintStream;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Writes protocol messages to the user interface.
@@ -32,6 +33,15 @@ public final class Protocol {
      * @param result the result
      */
     public void result(long id, Object result) {
+        if (result instanceof CompletableFuture<?>) {
+            ((CompletableFuture<?>) result).whenComplete((value, failure) -> {
+                if (failure == null)
+                    result(id, value);
+                else
+                    error(id, ErrorText.of(failure), failure.toString());
+            });
+            return;
+        }
         JSONObject o = new JSONObject();
         o.put("id", id);
         o.put("result", result == null ? JSONObject.NULL : result);

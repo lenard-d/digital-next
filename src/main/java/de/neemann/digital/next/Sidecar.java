@@ -361,6 +361,7 @@ public final class Sidecar {
         RenameSignal.register(this, handlers);
         Tables tables = Tables.register(this, handlers);
         FsmSessions.register(this, handlers, tables);
+        WiringCheck.register(this, handlers);
         EditTools.register(this, handlers);
         CircuitNotes.register(this, handlers);
         CpuCheck.register(this, handlers);

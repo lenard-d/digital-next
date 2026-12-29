@@ -1,5 +1,6 @@
 import { useWireTrace, WireTrace } from './WireTrace'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { WiringMarks } from './WiringMarks'
 import { svgCache, useStore, type DocState, type Selection, EMPTY_SEL } from '../store'
 import { edit, numberPin, openPath, run, simCall, toggleSim } from '../actions'
 import {
@@ -505,6 +506,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   const spaceArmed = useRef(false)
   useEffect(() => {
     const canvasHasFocus = (): boolean => {
+      if (document.activeElement?.closest('.wiring-note')) return false
       const a = document.activeElement
       if (a?.closest('.circuit-notes')) return false
       return !modalOpen() && (!a || a === document.body || !!ref.current?.contains(a))
@@ -674,6 +676,10 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
             ref.current?.focus()
           }}
         />
+      )}
+      {!sim && !presentation && !empty && !errorSet && (
+        <WiringMarks key={`${doc.id}:${doc.snapshot.revision}`} snapshot={doc.snapshot} view={view} size={size}
+          setView={setView} pointer={gesture.type === 'none' ? pointer : null} />
       )}
     </div>
   )
