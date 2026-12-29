@@ -72,7 +72,8 @@ export async function restoreTable(): Promise<void> {
   const { tableId, inputs, outputs, rows, rowsTotal } = session.table
   // The interface has only the first rows of a very large table.
   if (rows.length < rowsTotal) throw new Error(t('restoreFailed', t('tableTitle')))
-  await core('table.restore', { tableId, inputs, outputs, rows })
+  session.table = await core<Table>('table.restore', { tableId, inputs, outputs, rows })
+  if (current === session) window.dispatchEvent(new CustomEvent('dn-table-restored', { detail: session.table }))
   session.lost = false
 }
 

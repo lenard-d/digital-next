@@ -41,6 +41,12 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
   const exprRef = useRef<HTMLInputElement>(null)
   const tableId = data?.tableId
 
+  useEffect(() => {
+    const restored = (event: Event): void => setData((event as CustomEvent<Table>).detail)
+    window.addEventListener('dn-table-restored', restored)
+    return () => window.removeEventListener('dn-table-restored', restored)
+  }, [])
+
   // The table of a circuit follows its circuit until the first edit. Then the edits are kept,
   // for example when auto save makes a new version. Other tables are loaded once.
   const [docId] = useState(() => (mode === 'circuit' ? activeDoc()?.id : undefined))

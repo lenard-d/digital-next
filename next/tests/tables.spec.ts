@@ -84,7 +84,7 @@ test('an edited truth table asks before it closes', async () => {
   await quit(app)
 })
 
-test('an unedited table of a circuit follows an undo, an edited one does not', async () => {
+test('table undo never changes the circuit underneath', async () => {
   const file = join(tempFolder(), 'Wire.dig')
   const part = (name: string, label: string, x: number): string =>
     `<visualElement><elementName>${name}</elementName><elementAttributes><entry><string>Label</string><string>${label}</string></entry></elementAttributes><pos x="${x}" y="200"/></visualElement>`
@@ -107,15 +107,15 @@ test('an unedited table of a circuit follows an undo, an edited one does not', a
   await command(app, 'truthTable')
   await expect(input).toHaveText('B')
   await command(app, 'undo')
-  await expect.poll(() => elementIndex(win, 'In', 'A')).toBeGreaterThanOrEqual(0)
-  await expect(input).toHaveText('A')
-
+  await expect(input).toHaveText('B')
+  await expect(firstCell(win)).toHaveText('0')
   await firstCell(win).click()
   await expect(firstCell(win)).toHaveText('1')
+  await command(app, 'undo')
+  await expect(firstCell(win)).toHaveText('0')
   await command(app, 'redo')
-  await expect.poll(() => elementIndex(win, 'In', 'B')).toBeGreaterThanOrEqual(0)
-  await win.waitForTimeout(300)
-  await expect(input).toHaveText('A')
   await expect(firstCell(win)).toHaveText('1')
+  await expect(input).toHaveText('B')
+  expect(await elementIndex(win, 'In', 'B')).toBeGreaterThanOrEqual(0)
   await quit(app)
 })

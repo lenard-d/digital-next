@@ -1545,7 +1545,11 @@ public class SidecarTest extends TestCase {
         call("table.set", p("tableId", table, "row", 1, "output", 1, "value", "x"));
         JSONObject shown = call("table.set", p("tableId", table, "row", 3, "output", 0, "value", "1"));
         crash();
-        assertTrue(shown.similar(call("table.restore", shown)));
+        assertTrue(shown.getBoolean("canUndo"));
+        JSONObject recovered = call("table.restore", shown);
+        assertFalse(recovered.getBoolean("canUndo"));
+        assertFalse(recovered.getBoolean("canRedo"));
+        assertTrue(shown.put("canUndo", false).similar(recovered));
     }
 
     /** The ZIP file has the circuit as the user sees it, and never an old subcircuit without a message. */
