@@ -11,6 +11,7 @@ export type CommandId =
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'rotate' | 'extract'
   | 'find' | 'circuitSettings'
   | 'zoomIn' | 'zoomOut' | 'fit' | 'actualSize'
+  | 'swapPart'
   | 'togglePalette' | 'toggleInspector' | 'togglePanel' | 'presentation' | 'commandPalette'
   | 'nextTab' | 'previousTab'
   | 'simStart' | 'simMicro' | 'simStop' | 'simStep' | 'simRunToBreak' | 'simClock'
@@ -75,6 +76,7 @@ export const MENUS: MenuSpec[] = [
       { id: 'copy', label: 'copy', accelerator: 'CmdOrCtrl+C', displayOnly: true },
       { id: 'paste', label: 'paste', accelerator: 'CmdOrCtrl+V', displayOnly: true },
       { id: 'duplicate', label: 'duplicate', accelerator: 'CmdOrCtrl+D' },
+      { id: 'swapPart', label: 'swapPart', accelerator: 'X', displayOnly: true },
       { id: 'delete', label: 'delete', accelerator: 'Backspace', displayOnly: true },
       { id: 'selectAll', label: 'selectAll', accelerator: 'CmdOrCtrl+A', displayOnly: true },
       'separator',

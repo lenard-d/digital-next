@@ -1,0 +1,42 @@
+.popover.swap {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2);
+  box-sizing: border-box;
+}
+.swap-title {
+  font-weight: 600;
+  padding: 2px var(--space-2);
+}
+.swap-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+/* The selected row shows the focus. */
+.swap-list:focus-visible {
+  outline: none;
+}
+.swap-text {
+  flex: 1;
+  min-width: 0;
+}
+.swap-text .hint {
+  overflow-wrap: anywhere;
+}
+.swap-text .hint.loose {
+  color: var(--danger);
+}
+.swap-list [aria-disabled='true'] {
+  opacity: 0.55;
+}
+.swap-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.swap-marks line {
+  stroke: var(--danger);
+  stroke-opacity: 0.55;
+  stroke-width: 9px;
+  stroke-linecap: round;
+}

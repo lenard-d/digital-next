@@ -15,6 +15,7 @@ Digital Next keeps Digital's simulation core and file format and replaces the Sw
 - **Simulation without extra windows:** values, timing diagram, terminal, keyboard, LED matrix, graphics card, VGA and RAM contents live in panels.
 - **Trace a signal:** click a wire during simulation, or enter its number and press Enter. Select a bus bit to see which outputs and inputs explain the value at that moment. The trace refreshes when the simulation settles. With a fast clock it shows one moment per second and says so. Use the arrow keys in the number field to preview a wire.
 - **Tests and analysis in one place:** test results with expected and found values side by side; truth tables you can edit, minimized expressions, K-maps and a state machine editor.
+- **Swap a part:** select one or more equal parts and press **X** (or use the context menu). The wires stay connected, and the list shows before the swap which wire would get loose.
 - **Native app:** menu bar, shortcuts, tabs, dark mode, file association for `.dig`, bundled Java runtime.
 
 The full comparison with Digital v0.31 is in [FEATURES.md](FEATURES.md). Design decisions are in [PLAN.md](PLAN.md), the redesign with before/after screenshots in [REDESIGN.md](REDESIGN.md).
