@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { core, dn } from '../api'
 import { run } from '../actions'
 import { activeDoc, toast, useStore, type DocState } from '../store'
@@ -28,6 +28,14 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
     cursorRef.current = c
     setCursorState(c)
   }
+  // A table that lost rows or outputs keeps its cursor on the nearest cell that is left.
+  useLayoutEffect(() => {
+    if (!data) return
+    const { row, out } = cursorRef.current
+    const lastRow = Math.max(0, data.rows.length - 1)
+    const lastOut = Math.max(0, data.outputs.length - 1)
+    if (row > lastRow || out > lastOut) setCursor({ row: Math.min(row, lastRow), out: Math.min(out, lastOut) })
+  }, [data])
   const [expr, setExpr] = useState('')
   const exprRef = useRef<HTMLInputElement>(null)
   const tableId = data?.tableId
@@ -91,7 +99,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
   const cycle = (v: string): string => (v === '0' ? '1' : v === '1' ? 'x' : '0')
 
   const onTableKey = (e: React.KeyboardEvent): void => {
-    if (!data) return
+    if (!data?.rows.length) return
     const rows = data.rows.length
     let { row, out } = cursorRef.current
     if (e.key === 'ArrowDown') row = Math.min(rows - 1, row + 1)
