@@ -29,6 +29,9 @@ export type WireInfo = { x1: number; y1: number; x2: number; y2: number; k: stri
 export type Note = { x: number; y: number; text: string; arrow?: { x: number; y: number } }
 
 export type Snapshot = {
+  /** Only the reply to doc.extract includes the parts that stayed in the parent. */
+  kept?: string[]
+  addedTunnels?: boolean
   notes: Note[] | null
   docId: number
   /** The version that last removed or reordered parts. An index from an older version can mean another part. */

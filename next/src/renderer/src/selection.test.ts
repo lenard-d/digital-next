@@ -106,3 +106,24 @@ it('keeps the same wires selected when an edit reorders, joins or splits them', 
   await nudgeSelection(0, 20)
   expect(activeDoc()?.selection).toEqual({ elements: [1], wires: [2, 0, 3] })
 })
+
+it('ignores a late extraction result after another edit has changed the circuit', async () => {
+  const answer = holdAnswer(circuit(2, 2))
+  const extraction = edit('doc.extract', { elements: [0], name: 'Vote' })
+  useStore.getState().setDoc(1, () => ({ snapshot: circuit(3, 2), selection: B }))
+  answer()
+  await extraction
+  expect(activeDoc()?.snapshot.version).toBe(3)
+  expect(activeDoc()?.selection).toEqual(B)
+})
+
+it('uses the original file and revision when the subcircuit name arrives late', () => {
+  useStore.getState().setDoc(1, () => ({ snapshot: { ...circuit(2), revision: 1, file: '/old.dig' } }))
+  runCommand('extract')
+  useStore.getState().setDoc(1, () => ({ snapshot: { ...circuit(3), revision: 2, file: '/new.dig' }, selection: B }))
+  vi.mocked(core).mockResolvedValue({ outdated: true })
+  useStore.getState().prompt?.onSubmit('Vote')
+  expect(core).toHaveBeenCalledWith('doc.extract', {
+    docId: 1, revision: 1, version: 2, file: '/old.dig', name: 'Vote', ...A,
+  })
+})

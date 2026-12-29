@@ -2,7 +2,7 @@ import { core, CoreError, dn } from './api'
 import { activeDoc, applyFrame, autoSaves, cacheItems, EMPTY_SEL, toast, useStore, type DocState, type Selection } from './store'
 import { answerInTime, closeTabs, hasPendingEdit, trackEdit } from './tabEdits'
 import type { LibNode, Outdated, SimError, SimFrame, Snapshot, TestResults } from './protocol'
-import { t } from '../../shared/i18n'
+import { extractionError, extractionResult, t } from '../../shared/i18n'
 import { confirmCloseMachine, openMachine } from './fsm/machines'
 import { openTableSheet, type Table } from './analysis/tableSheet'
 
@@ -45,6 +45,19 @@ async function loadLibrary(docId: number): Promise<void> {
   useStore.getState().setDoc(docId, () => ({ library }))
 }
 
+export async function extractSubcircuit(d: DocState, name: string): Promise<void> {
+  const result = await edit('doc.extract', {
+    name: name.trim(), revision: d.snapshot.revision, file: d.snapshot.file, ...d.selection,
+  }, undefined, d).catch((error: unknown) => {
+    toast(extractionError(error instanceof Error ? error.message : ''), 'error')
+    return null
+  })
+  if (!result) return
+  const message = extractionResult(result.kept ?? [], result.addedTunnels ?? false)
+  if (message) toast(message)
+  await loadLibrary(d.id)
+}
+
 export async function newDoc(): Promise<void> {
   const s = await core<Snapshot>('doc.new')
   useStore.getState().addDoc(s)
@@ -74,6 +87,8 @@ export async function openDialog(): Promise<void> {
 
 /** Replaces the snapshot of a document after an edit. */
 export function applySnapshot(s: Snapshot, selection?: Selection): void {
+  const current = useStore.getState().docs.find((d) => d.id === s.docId)
+  if (!current || current.snapshot.version > s.version) return
   cacheItems(s.elements)
   cacheItems(s.wires)
   useStore.getState().setDoc(s.docId, (d) => ({
