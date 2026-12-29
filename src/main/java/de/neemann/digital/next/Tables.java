@@ -6,6 +6,10 @@
 package de.neemann.digital.next;
 
 import de.neemann.digital.analyse.TruthTable;
+import de.neemann.digital.analyse.quinemc.BoolTableByteArray;
+import de.neemann.digital.undo.Modification;
+import de.neemann.digital.undo.ModifyException;
+import de.neemann.digital.undo.UndoManager;
 import de.neemann.digital.analyse.format.TruthTableFormatter;
 import de.neemann.digital.analyse.format.TruthTableFormatterCSV;
 import de.neemann.digital.analyse.format.TruthTableFormatterHex;
@@ -32,6 +36,7 @@ public final class Tables {
     /** Largest table that can be edited cell by cell; 2^10 rows. */
     private static final int MAX_INPUTS = 10;
 
+    private final HashMap<Integer, UndoManager<TruthTable>> histories = new HashMap<>();
     private final HashMap<Integer, TruthTable> tables = new HashMap<>();
     private final ShapeFactory shapeFactory = new ShapeFactory(new ElementLibrary());
     private final Sidecar sidecar;
@@ -63,51 +68,49 @@ public final class Tables {
             return t.add(Features.truthTableOf(d).createDeepCopy());
         });
         handlers.put("table.set", p -> {
-            TruthTable tt = t.get(p);
-            int col = tt.getVars().size() + p.getInt("output");
-            String v = p.getString("value");
-            tt.setValue(p.getInt("row"), col, v.equals("x") ? 2 : Integer.parseInt(v));
-            return t.describe(p.getInt(TABLE_ID));
+            int row = p.getInt("row");
+            int col = t.get(p).getVars().size() + p.getInt("output");
+            int value = valueOf(p);
+            if (t.get(p).getValue(row, col) == value)
+                return t.describe(p.getInt(TABLE_ID));
+            return t.edit(p, tt -> tt.setValue(row, col, value));
         });
         handlers.put("table.setColumn", p -> {
-            TruthTable tt = t.get(p);
-            int col = tt.getVars().size() + p.getInt("output");
-            int v = p.getString("value").equals("x") ? 2 : Integer.parseInt(p.getString("value"));
-            for (int r = 0; r < tt.getRows(); r++)
-                tt.setValue(r, col, v);
+            int col = t.get(p).getVars().size() + p.getInt("output");
+            int value = valueOf(p);
+            return t.edit(p, tt -> {
+                for (int r = 0; r < tt.getRows(); r++)
+                    tt.setValue(r, col, value);
+            });
+        });
+        handlers.put("table.modify", p -> {
+            BoolTableByteArray.TableModifier change = modifier(p.getString("action"));
+            return t.edit(p, tt -> tt.modifyValues(change));
+        });
+        handlers.put("table.undo", p -> {
+            t.history(p.getInt(TABLE_ID)).undo();
+            return t.describe(p.getInt(TABLE_ID));
+        });
+        handlers.put("table.redo", p -> {
+            t.history(p.getInt(TABLE_ID)).redo();
             return t.describe(p.getInt(TABLE_ID));
         });
         handlers.put("table.rename", p -> {
-            TruthTable tt = t.get(p);
             String name = p.getString("name").trim();
-            if (!name.isEmpty())
-                tt.setColumnName(p.getInt("column"), name);
-            return t.describe(p.getInt(TABLE_ID));
+            int col = p.getInt("column");
+            if (name.isEmpty() || name.equals(t.get(p).getColumnName(col)))
+                return t.describe(p.getInt(TABLE_ID));
+            return t.edit(p, tt -> tt.setColumnName(col, name));
         });
-        handlers.put("table.addInput", p -> {
-            TruthTable tt = t.get(p);
-            if (tt.getVars().size() < MAX_INPUTS)
-                tt.addVariable();
-            return t.describe(p.getInt(TABLE_ID));
-        });
-        handlers.put("table.removeInput", p -> {
-            TruthTable tt = t.get(p);
-            if (tt.getVars().size() > 1) {
-                ArrayList<Variable> vars = new ArrayList<>(tt.getVars());
-                vars.remove(vars.size() - 1);
-                t.tables.put(p.getInt(TABLE_ID), new TruthTable(vars, tt));
-            }
-            return t.describe(p.getInt(TABLE_ID));
-        });
-        handlers.put("table.addOutput", p -> {
-            t.get(p).addResult();
-            return t.describe(p.getInt(TABLE_ID));
-        });
+        handlers.put("table.addInput", p -> t.get(p).getVars().size() < MAX_INPUTS
+                ? t.edit(p, TruthTable::addVariable) : t.describe(p.getInt(TABLE_ID)));
+        handlers.put("table.removeInput", p -> t.get(p).getVars().size() > 1
+                ? t.edit(p, Tables::removeLastInput) : t.describe(p.getInt(TABLE_ID)));
+        handlers.put("table.addOutput", p -> t.edit(p, TruthTable::addResult));
         handlers.put("table.removeOutput", p -> {
-            TruthTable tt = t.get(p);
-            if (tt.getResultCount() > 1)
-                tt.removeResult(p.getInt("output"));
-            return t.describe(p.getInt(TABLE_ID));
+            int output = p.getInt("output");
+            return t.get(p).getResultCount() > 1
+                    ? t.edit(p, tt -> tt.removeResult(output)) : t.describe(p.getInt(TABLE_ID));
         });
         handlers.put("table.save", p -> {
             t.get(p).save(new File(p.getString("path")));
@@ -145,6 +148,7 @@ public final class Tables {
         handlers.put("table.createCircuit", p ->
                 sidecar.addDocument(Features.synthesize(t.get(p), p.optString("mode", "normal")), null));
         handlers.put("table.close", p -> {
+            t.histories.remove(p.getInt(TABLE_ID));
             t.tables.remove(p.getInt(TABLE_ID));
             return null;
         });
@@ -181,16 +185,63 @@ public final class Tables {
         return describe(id);
     }
 
-    private TruthTable get(JSONObject p) {
-        TruthTable tt = tables.get(p.getInt(TABLE_ID));
-        if (tt == null)
+    private static int valueOf(JSONObject p) {
+        String value = p.getString("value");
+        return value.equals("x") ? 2 : Integer.parseInt(value);
+    }
+
+    private static BoolTableByteArray.TableModifier modifier(String action) {
+        switch (action) {
+            case "invert":
+                return v -> v > 1 ? v : (byte) (1 - v);
+            case "x0":
+                return v -> v > 1 ? 0 : v;
+            case "x1":
+                return v -> v > 1 ? 1 : v;
+            case "0":
+                return v -> 0;
+            case "1":
+                return v -> 1;
+            case "x":
+                return v -> 2;
+            default:
+                throw new IllegalArgumentException("Unknown table operation");
+        }
+    }
+
+    private static void removeLastInput(TruthTable tt) {
+        ArrayList<Variable> vars = new ArrayList<>(tt.getVars());
+        vars.remove(vars.size() - 1);
+        ArrayList<String> outputs = tt.getResultNames();
+        tt.clear(vars);
+        tt.setModelAnalyzerInfo(null);
+        for (String name : outputs)
+            tt.addResult(name);
+    }
+
+    private JSONObject edit(JSONObject p, Modification<TruthTable> change) throws ModifyException {
+        int id = p.getInt(TABLE_ID);
+        history(id).apply(change);
+        return describe(id);
+    }
+
+    private UndoManager<TruthTable> history(int id) {
+        TruthTable initial = tables.get(id);
+        if (initial == null)
             throw new IllegalArgumentException("unknown table");
-        return tt;
+        return histories.computeIfAbsent(id, key -> new UndoManager<>(initial));
+    }
+
+    private TruthTable get(JSONObject p) {
+        return history(p.getInt(TABLE_ID)).getActual();
     }
 
     private JSONObject describe(int id) {
-        JSONObject o = Features.describeTable(tables.get(id));
+        UndoManager<TruthTable> history = history(id);
+        JSONObject o = Features.describeTable(history.getActual());
         o.put(TABLE_ID, id);
+        o.put("canUndo", history.undoAvailable());
+        o.put("canRedo", history.redoAvailable());
         return o;
     }
 }

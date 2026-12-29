@@ -32,6 +32,8 @@ export function useMenuSync(): void {
         simStep: sim && !!d?.sim?.canStep, simRunToBreak: sim && !!d?.sim?.canRunToBreak, simClock: sim && d?.sim?.clocks === 1,
         runTests: editable, compareCpu: has, values: has, graph: has, truthTable: editable, stats: editable,
       }
+      // The table sheet handles its own shortcuts, including native text edits.
+      if (s.analysisOpen) enabled.undo = enabled.redo = true
       const checked = { autoSave: s.autoSave, togglePalette: s.paletteOpen, toggleInspector: s.inspectorOpen, togglePanel: s.panelOpen, presentation: s.presentation }
       const key = JSON.stringify([enabled, checked])
       if (key === last) return

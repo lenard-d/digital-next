@@ -4,6 +4,7 @@ import { run } from '../actions'
 import { activeDoc, useStore, type DocState } from '../store'
 import type { KMap, Snapshot } from '../protocol'
 import { t } from '../../../shared/i18n'
+import { TableEdits } from './TableEdits'
 import { KMapView } from './KMapView'
 import { closeTableSheet, confirmCloseTable, discardTable, editTable, endTableSession, exportTable, hideTableSheet, saveTable, startTableSession, tableHasEdits, type SheetMode, type Table } from './tableSheet'
 import { CloseIcon } from '../shell/Icon'
@@ -39,6 +40,12 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
   const [expr, setExpr] = useState('')
   const exprRef = useRef<HTMLInputElement>(null)
   const tableId = data?.tableId
+
+  useEffect(() => {
+    const restored = (event: Event): void => setData((event as CustomEvent<Table>).detail)
+    window.addEventListener('dn-table-restored', restored)
+    return () => window.removeEventListener('dn-table-restored', restored)
+  }, [])
 
   // The table of a circuit follows its circuit until the first edit. Then the edits are kept,
   // for example when auto save makes a new version. Other tables are loaded once.
@@ -77,6 +84,10 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
     run(
       editTable(method, params).then((r) => {
         setData(r)
+        const { row, out } = cursorRef.current
+        if (row >= r.rows.length || out >= r.outputs.length) {
+          setCursor({ row: Math.max(0, Math.min(row, r.rows.length - 1)), out: Math.max(0, Math.min(out, r.outputs.length - 1)) })
+        }
         setError(null)
       }),
     )
@@ -159,6 +170,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
             </button>
           </div>
           <span className="spacer" />
+          {data && <TableEdits canUndo={data.canUndo} canRedo={data.canRedo} call={call} />}
           <button
             type="button"
             onClick={async () => {

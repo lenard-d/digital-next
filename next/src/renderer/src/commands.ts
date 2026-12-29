@@ -53,6 +53,10 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
   if (!((id === 'undo' || id === 'redo') && editingText())) void sendTypedText()
   const st = useStore.getState()
   const d = activeDoc()
+  if (st.analysisOpen && (id === 'undo' || id === 'redo')) {
+    if (editingText()) return void dn.editText(id)
+    return void window.dispatchEvent(new CustomEvent('dn-table-history', { detail: id }))
+  }
   // Context menu items carry an argument after a colon.
   if (id.startsWith('openPath:')) return run(openPath(id.slice(9)))
   if (id.startsWith('help:')) return st.set({ helpFor: id.slice(5) })
