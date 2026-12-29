@@ -12,6 +12,9 @@
   padding: 0 var(--space-4) var(--space-2);
   color: var(--danger);
 }
+.memory-sheet .panel-body {
+  padding-top: 0;
+}
 .data-table.memory {
   width: 100%;
 }
