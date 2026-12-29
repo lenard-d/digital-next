@@ -1,4 +1,5 @@
 import type { KMap } from '../protocol'
+import { signalName } from './signalName'
 
 const CELL = 44
 const HEAD = 56
@@ -8,8 +9,8 @@ export function KMapView({ map }: { map: KMap }): React.JSX.Element {
   const w = HEAD + map.width * CELL + 24
   const h = HEAD + map.height * CELL + 24
   return (
-    <svg className="kmap" width={w} height={h} role="img" aria-label={`K-map ${map.output}`}>
-      <text x={8} y={18} className="kmap-title">{map.output}</text>
+    <svg className="kmap" width={w} height={h} role="img" aria-label={`K-map ${signalName(map.output)}`}>
+      <text x={8} y={18} className="kmap-title">{signalName(map.output)}</text>
       {map.headerTop.map((s, i) => (
         <text key={`t${i}`} x={HEAD + i * CELL + CELL / 2} y={HEAD - 10} className="kmap-head">{s}</text>
       ))}

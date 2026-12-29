@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { svgCache, useStore, type DocState, type Selection, EMPTY_SEL } from '../store'
 import { edit, openPath, rememberElement, run, simCall, toggleSim } from '../actions'
 import {
-  bodyBox, circuitBox, fitView, GRID, hitConnector, hitElement, hitWire, itemsInBox, normBox, route, snap, snapPt, toWorld, zoomAt,
+  bodyBox, circuitBox, fitView, GRID, hitConnector, hitElement, hitWire, itemsInBox, keepVisible, normBox, route, snap, snapPt, toWorld, zoomAt,
   type Pt, type View,
 } from './geometry'
 import { cancelFloating, useInsert, type Floating } from './insert'
@@ -100,6 +100,18 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   useEffect(() => {
     if (!doc.view && size.w > 0) setView(fitView(circuitBox(doc.snapshot.elements, doc.snapshot.wires), size.w, size.h))
   }, [doc.view, size.w, size.h, doc.snapshot, setView])
+
+  // The panel below the canvas must not cover a part of a circuit that was fully visible.
+  const panelOpen = useStore((s) => s.panelOpen)
+  const panelWasOpen = useRef(panelOpen)
+  useLayoutEffect(() => {
+    const opened = panelOpen && !panelWasOpen.current
+    panelWasOpen.current = panelOpen
+    const el = ref.current
+    if (!opened || !el || !doc.view) return
+    const next = keepVisible(circuitBox(elements, wires), view, size, { w: el.clientWidth, h: el.clientHeight })
+    if (next !== view) setView(next)
+  }, [panelOpen])
 
   // Fit and zoom commands from the menu.
   useEffect(() => {
