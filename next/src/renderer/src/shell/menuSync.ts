@@ -17,6 +17,7 @@ export function useMenuSync(): void {
       const editable = has && !sim
       const enabled: Record<string, boolean> = {
         save: has || !!m, saveAs: has || !!m, closeTab: true,
+        compareFile: editable, compareOpened: editable && !!d?.snapshot.canRevert,
         revertToOpened: (editable && !!d?.snapshot.canRevert) || !!m?.fsm.canRevert,
         nextTab: s.tabOrder.length > (s.activeId === null ? 0 : 1), previousTab: s.tabOrder.length > (s.activeId === null ? 0 : 1),
         exportSvg: has, exportPng: has, exportPngLarge: has, exportVhdl: has, exportVerilog: has,
@@ -29,6 +30,8 @@ export function useMenuSync(): void {
         simStep: sim && !!d?.sim?.canStep, simRunToBreak: sim && !!d?.sim?.canRunToBreak, simClock: sim && d?.sim?.clocks === 1,
         runTests: editable, values: has, graph: has, truthTable: editable, stats: editable,
       }
+      // The table sheet handles its own shortcuts, including native text edits.
+      if (s.analysisOpen) enabled.undo = enabled.redo = true
       const checked = { autoSave: s.autoSave, togglePalette: s.paletteOpen, toggleInspector: s.inspectorOpen, togglePanel: s.panelOpen, presentation: s.presentation }
       const key = JSON.stringify([enabled, checked])
       if (key === last) return

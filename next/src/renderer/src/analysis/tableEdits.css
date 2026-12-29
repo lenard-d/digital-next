@@ -1,0 +1,38 @@
+.table-edit-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  anchor-name: --table-edits;
+  white-space: nowrap;
+}
+#table-edits {
+  position-anchor: --table-edits;
+  margin: 0;
+  inset: calc(anchor(bottom) + 4px) anchor(right) auto auto;
+  position-try-fallbacks: flip-block;
+  max-height: 65vh;
+  min-width: 175px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+  background: var(--bg-raised);
+  color: var(--fg);
+}
+#table-edits button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: var(--space-1) var(--space-2);
+}
+#table-edits button:enabled:is(:hover, :focus-visible) {
+  background: var(--bg-selected);
+}
+#table-edits .muted {
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+}

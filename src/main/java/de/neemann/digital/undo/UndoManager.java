@@ -60,6 +60,9 @@ public class UndoManager<A extends Copyable<A>> {
             if (actual == null)
                 actual = initial.createDeepCopy();
             modification.modify(actual);
+            // A save in the discarded redo history is no longer reachable.
+            if (savedCounter > modificationCounter)
+                savedCounter = -1;
             while (modificationCounter < modifications.size())
                 modifications.remove(modifications.size() - 1);
             modifications.add(modification);

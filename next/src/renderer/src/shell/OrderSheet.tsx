@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
 import { core } from '../api'
-import { edit, run } from '../actions'
+import { accepted, edit } from '../actions'
 import { useStore, type DocState } from '../store'
 import { t } from '../../../shared/i18n'
 import { CloseIcon } from './Icon'
+import { useApply } from './useApply'
 
-/** Puts inputs, outputs or measured values into an order. Replaces Digital's order dialog. */
+/** Puts inputs, outputs or measured values into an order. Replaces Digital's order dialog. Give each circuit and kind its own React key. */
 export function OrderSheet({ doc, kind }: { doc: DocState; kind: 'inputs' | 'outputs' | 'measurements' }): React.JSX.Element {
   const close = (): void => useStore.setState({ orderKind: null })
   const [names, setNames] = useState<string[] | null>(null)
   const [active, setActive] = useState(0)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const { busy, apply: send } = useApply(close)
 
   useEffect(() => {
     core<{ names: string[] }>('edit.order', { docId: doc.id, kind }).then((r) => setNames(r.names))
   }, [doc.id, kind])
 
   const move = (from: number, to: number): void => {
-    if (!names || to < 0 || to >= names.length || from === to) return
+    if (!names || busy || to < 0 || to >= names.length || from === to) return
     const next = [...names]
     const [x] = next.splice(from, 1)
     next.splice(to, 0, x)
@@ -26,7 +28,7 @@ export function OrderSheet({ doc, kind }: { doc: DocState; kind: 'inputs' | 'out
   }
 
   const apply = (): void => {
-    if (names) run(edit('edit.setOrder', { kind, names }).then(close))
+    if (names) void send(() => accepted(edit('edit.setOrder', { kind, names }, undefined, doc)))
   }
 
   const title = t(kind === 'inputs' ? 'orderInputs' : kind === 'outputs' ? 'orderOutputs' : 'orderMeasurements').replace(/\s*…$/, '')
@@ -72,14 +74,14 @@ export function OrderSheet({ doc, kind }: { doc: DocState; kind: 'inputs' | 'out
               >
                 <span className="pos">{i + 1}</span>
                 <span className="name">{n}</span>
-                <button type="button" aria-label={t('moveUp')} onClick={() => move(i, i - 1)} disabled={i === 0}>↑</button>
-                <button type="button" aria-label={t('moveDown')} onClick={() => move(i, i + 1)} disabled={i === names.length - 1}>↓</button>
+                <button type="button" aria-label={t('moveUp')} onClick={() => move(i, i - 1)} disabled={busy || i === 0}>↑</button>
+                <button type="button" aria-label={t('moveDown')} onClick={() => move(i, i + 1)} disabled={busy || i === names.length - 1}>↓</button>
               </li>
             ))}
           </ol>
           <div className="sheet-actions">
             <button type="button" onClick={close}>{t('cancel')}</button>
-            <button type="button" className="primary" onClick={apply} disabled={!names || names.length === 0}>{t('apply')}</button>
+            <button type="button" className="primary" onClick={apply} disabled={busy || !names || names.length === 0}>{t('apply')}</button>
           </div>
         </div>
       </div>

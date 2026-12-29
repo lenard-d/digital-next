@@ -32,6 +32,8 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 
 ## Dateien
 
+**Vergleichen.** Unter Ablage die geöffnete Version oder eine zweite Datei wählen. Die Liste zeigt Bauteile, Leitungen, Positionen und geänderte Eigenschaften. Ein Klick zeigt die Stelle in beiden Zeichnungen. Der Vergleich schreibt keine Datei. Gleiche Bauteile ohne Label können verwechselt werden.
+
 | Funktion (Original) | Status | Digital Next |
 |---|---|---|
 | Neu (⌘N) | besser | Neuer Tab statt neues Fenster. Leere Schaltung zeigt, wie man anfängt. |
@@ -91,6 +93,7 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 |---|---|---|
 | Zoom, ganze Schaltung | besser | ⌘0 alles, ⌘1 Originalgröße, ⌘-Scrollen/Pinch um den Zeiger. |
 | Verschieben der Ansicht | besser | Zwei-Finger-Scrollen, Leertaste + Ziehen, mittlere Maustaste. |
+| Notizen | neu | Text und Pfeilspitze ziehen, bearbeiten, kopieren, löschen und widerrufen. Die .dig-Datei enthält die Notizen. Digital v0.31 behält sie beim Speichern. Nur Digital Next zeigt sie an. |
 | Raster | gleich | Einstellung "Raster" schaltet es ab. |
 | Präsentationsmodus | gleich | ⇧⌘P. |
 | Bauteilbaum | besser | Palette immer da und durchsuchbar. |
@@ -102,6 +105,8 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 | Unterschaltungen | besser | Neutrale Füllfarbe aus dem Design statt Gelb, solange die Schaltung Digitals Standardfarbe nutzt. |
 
 ## Simulation
+
+**Signal verfolgen.** In der Simulation eine Leitung anklicken oder die Leitungsnummer eingeben und Enter drücken. Bei Bussen das Bit wählen. Die Markierung zeigt die beteiligten Leitungen und Bauteile. Die Liste aktualisiert sich nach dem letzten Simulationsschritt. Bei schnellem Takt zeigt sie einmal pro Sekunde einen Moment, mit Hinweis und ohne Markierung. Die Pfeiltasten im Nummernfeld markieren die Leitung. Die Spur endet bei Speichern, unbekannten Bauteilen oder ausstehenden Gatterschritten. In Unterschaltungen zeigt die Liste die inneren Bauteile. Auf der Fläche bleibt die Unterschaltung als Ganzes markiert.
 
 | Funktion | Status | Digital Next |
 |---|---|---|

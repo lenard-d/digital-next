@@ -21,6 +21,9 @@ import de.neemann.digital.draw.graphics.GraphicMinMax;
 import de.neemann.digital.draw.graphics.TransformRotate;
 import de.neemann.digital.draw.graphics.Vector;
 import de.neemann.digital.draw.library.ElementLibrary;
+import de.neemann.digital.draw.library.ElementNotFoundException;
+import de.neemann.digital.draw.library.ElementTypeDescriptionCustom;
+import de.neemann.digital.draw.library.LibraryNode;
 import de.neemann.digital.draw.shapes.ShapeFactory;
 import de.neemann.digital.gui.Settings;
 import de.neemann.digital.gui.components.CircuitComponent;
@@ -37,10 +40,16 @@ import de.neemann.digital.undo.Modifications;
 import de.neemann.digital.undo.ModifyException;
 import de.neemann.digital.undo.UndoManager;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 
 import static de.neemann.digital.draw.shapes.GenericShape.SIZE;
@@ -55,12 +64,18 @@ public final class DocumentSession {
     private final ShapeFactory shapeFactory;
     private final UndoManager<Circuit> undo;
     private File file;
+    private int saves;
     private int version;
-    private long loadedStamp;
-    private long loadedSize;
+    /** Content of the file as last loaded or saved; null for a new circuit. */
+    private byte[] knownContent;
     private final ArrayList<File> savedDuringSimulation = new ArrayList<>();
     /** The circuit as it was on disk when it was opened; null for a new circuit. Never modified. */
     private Circuit opened;
+    /** The version that last removed or reordered parts. */
+    private int numbering;
+    private final WireNumbers wireNumbers = new WireNumbers();
+    /** The wires before the edit that runs now. */
+    private final ArrayList<Wire> wiresBefore = new ArrayList<>();
 
     /**
      * Creates a new document session
@@ -76,14 +91,33 @@ public final class DocumentSession {
         Circuit circuit;
         if (file != null) {
             library.setRootFilePath(file.getParentFile());
-            circuit = Circuit.loadCircuit(file, shapeFactory);
-            loadedStamp = file.lastModified();
-            loadedSize = file.length();
+            circuit = load(file);
             opened = circuit.createDeepCopy();
         } else
             circuit = new Circuit();
         this.file = file;
         undo = new UndoManager<>(circuit);
+    }
+
+    /**
+     * @return a copy of the circuit as it was on disk when it was opened
+     * @throws IOException if the circuit was not opened from a file
+     */
+    Circuit openedCircuit() throws IOException {
+        if (opened == null)
+            throw new IOException("No opened circuit");
+        Circuit copy = opened.createDeepCopy();
+        for (VisualElement ve : copy.getElements())
+            ve.setShapeFactory(shapeFactory);
+        return copy;
+    }
+
+    private Circuit load(File source) throws IOException {
+        byte[] content = Files.readAllBytes(source.toPath());
+        Circuit circuit = Circuit.loadCircuit(new ByteArrayInputStream(content), shapeFactory);
+        circuit.setOrigin(source);
+        knownContent = content;
+        return circuit;
     }
 
     /**
@@ -128,6 +162,17 @@ public final class DocumentSession {
     }
 
     /**
+     * Reads the folder with the subcircuits again.
+     *
+     * @throws IOException IOException
+     */
+    public void reloadLibrary() throws IOException {
+        library.updateEntries();
+        getCircuit().clearState();
+        version++;
+    }
+
+    /**
      * @return the shape factory
      */
     public ShapeFactory getShapeFactory() {
@@ -146,6 +191,14 @@ public final class DocumentSession {
      */
     public int getVersion() {
         return version;
+    }
+
+    /**
+     * @return the revision of the circuit. Unlike the version, a save in the same folder does not change it,
+     * so a result with the same revision still belongs to this circuit.
+     */
+    public int getRevision() {
+        return version - saves;
     }
 
     /**
@@ -175,8 +228,33 @@ public final class DocumentSession {
     public void modify(Modification<Circuit> m) throws ModifyException {
         if (m == null)
             return;
-        undo.apply(m);
+        undo.apply(new WatchedModification(m));
         version++;
+        wireNumbers.record(version, wiresBefore, getCircuit().getWires());
+    }
+
+    /**
+     * Requests name parts by their index. An index from a version before this one can mean another part.
+     *
+     * @return the version that last removed or reordered parts
+     */
+    public int getNumbering() {
+        return numbering;
+    }
+
+    /**
+     * Must be called after each change that removes or reorders parts.
+     */
+    void partsRenumbered() {
+        numbering = version;
+        wireNumbers.clear(version);
+    }
+
+    /**
+     * @return follows the numbers of the wires through edits
+     */
+    WireNumbers getWireNumbers() {
+        return wireNumbers;
     }
 
     /**
@@ -197,7 +275,11 @@ public final class DocumentSession {
     public void revertToOpened(String label) throws ModifyException {
         if (opened == null)
             return;
-        Circuit source = opened;
+        replaceContent(opened, label);
+        partsRenumbered();
+    }
+
+    private void replaceContent(Circuit source, String label) throws ModifyException {
         modify(new Modification<Circuit>() {
             @Override
             public void modify(Circuit c) {
@@ -219,6 +301,67 @@ public final class DocumentSession {
     }
 
     /**
+     * Opens a document again after a crash of the core. The interface keeps what is needed for this.
+     *
+     * @param id       the id of the document before the crash
+     * @param file     its file, null if it was never saved
+     * @param unsaved  its content in the file format, null if it had no unsaved changes
+     * @param fileHash the {@link #getFileHash()} before the crash
+     * @param version  the version that the interface shows
+     * @param label    the name of the step that brings the unsaved changes back
+     * @return the document
+     * @throws IOException     if the file can not be read and there is no unsaved content
+     * @throws ModifyException ModifyException
+     */
+    static DocumentSession restore(int id, File file, String unsaved, int fileHash, int version, String label) throws IOException, ModifyException {
+        DocumentSession d;
+        try {
+            d = new DocumentSession(id, file);
+        } catch (IOException e) {
+            if (unsaved == null)
+                throw e;
+            // The file is gone or broken, but the unsaved content is complete.
+            d = new DocumentSession(id, (File) null);
+            d.file = file;
+            d.library.setRootFilePath(file.getParentFile());
+            d.getCircuit().setOrigin(file);
+        }
+        boolean sameFile = d.getFileHash() == fileHash;
+        if (unsaved != null) {
+            d.replaceContent(Circuit.loadCircuit(new ByteArrayInputStream(unsaved.getBytes(StandardCharsets.UTF_8)), d.shapeFactory), label);
+            // Another program changed or deleted the file. Auto save must not overwrite that.
+            if (file != null && !sameFile)
+                d.knownContent = new byte[0];
+        }
+        // The parts have the numbers that the interface knows, except if the content is new.
+        d.version = version;
+        d.partsRenumbered();
+        d.version++;
+        // Loading joins wires again, so they can have other numbers than in the interface.
+        d.wireNumbers.clear(d.version);
+        if (unsaved == null && !sameFile)
+            d.partsRenumbered();
+        return d;
+    }
+
+    /**
+     * @return the content in the file format
+     * @throws IOException IOException
+     */
+    String getContent() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        getCircuit().save(out);
+        return out.toString(StandardCharsets.UTF_8.name());
+    }
+
+    /**
+     * @return a number that tells if the file has the content that this document last loaded or saved
+     */
+    int getFileHash() {
+        return Arrays.hashCode(knownContent);
+    }
+
+    /**
      * Undo the last modification
      *
      * @throws ModifyException ModifyException
@@ -227,6 +370,7 @@ public final class DocumentSession {
         if (undo.undoAvailable()) {
             undo.undo();
             version++;
+            partsRenumbered();
         }
     }
 
@@ -239,6 +383,7 @@ public final class DocumentSession {
         if (undo.redoAvailable()) {
             undo.redo();
             version++;
+            partsRenumbered();
         }
     }
 
@@ -250,27 +395,38 @@ public final class DocumentSession {
      * @throws ModifyException ModifyException
      */
     public void save(File target) throws IOException, ModifyException {
-        SafeFile.write(target, getCircuit()::save);
-        loadedStamp = target.lastModified();
-        loadedSize = target.length();
+        save(target, null);
+    }
+
+    private boolean save(File target, byte[] expected) throws IOException, ModifyException {
+        byte[] written = SafeFile.write(target, getCircuit()::save, expected);
+        if (written == null)
+            return false;
+        knownContent = written;
         undo.applyWithoutHistory(circuit -> circuit.setOrigin(target));
         undo.saved();
         boolean newRoot = library.getRootFilePath() == null || file == null || !target.getParentFile().equals(file.getParentFile());
+        // Another folder can have other parts, so such a save counts as a change of the circuit.
+        if (!newRoot)
+            saves++;
         file = target;
         library.invalidateElement(target);
         if (newRoot)
             library.setRootFilePath(target.getParentFile());
         version++;
+        return true;
     }
 
     /**
-     * True if another program changed, moved or deleted the file since it was loaded or saved.
-     * Auto save does not overwrite such a file.
+     * Saves the circuit to its own file, but not if another program changed or deleted the
+     * file since it was loaded or saved. Auto save uses this.
      *
-     * @return true if the file on disk is not the one this document knows
+     * @return false if nothing was written because of such a change
+     * @throws IOException     IOException
+     * @throws ModifyException ModifyException
      */
-    public boolean changedOnDisk() {
-        return file != null && (!file.exists() || file.lastModified() != loadedStamp || file.length() != loadedSize);
+    public boolean saveIfUnchanged() throws IOException, ModifyException {
+        return save(file, knownContent);
     }
 
     /**
@@ -280,29 +436,69 @@ public final class DocumentSession {
      * @throws IOException IOException
      */
     public boolean reloadIfChanged() throws IOException {
-        if (file == null || !file.exists() || file.lastModified() == loadedStamp || undo.isModified())
+        if (file == null || !file.exists() || undo.isModified() || SafeFile.hasContent(file, knownContent))
             return false;
         library.invalidateElement(file);
-        Circuit c = Circuit.loadCircuit(file, shapeFactory);
-        loadedStamp = file.lastModified();
-        loadedSize = file.length();
+        Circuit c = load(file);
         opened = c.createDeepCopy();
         undo.setInitial(c);
+        version++;
+        partsRenumbered();
+        return true;
+    }
+
+    /**
+     * Called when another document saved a file. The library always gets the new version.
+     * If this circuit uses the file as a subcircuit, the next render shows it.
+     *
+     * @param saved the saved file
+     * @return true if this circuit uses the file and has to be rendered again
+     * @throws IOException IOException
+     */
+    public boolean fileSaved(File saved) throws IOException {
+        boolean used = usesFile(getCircuit(), saved.getName(), new HashSet<>());
+        library.invalidateElement(saved);
+        if (!used)
+            return false;
+        getCircuit().clearState();
         version++;
         return true;
     }
 
     /**
-     * Called when another document saved a file. If this circuit uses it as a subcircuit,
-     * the next render shows the new version.
-     *
-     * @param saved the saved file
-     * @throws IOException IOException
+     * @param other the file of another circuit
+     * @return true if this circuit uses the file as a subcircuit, directly or through its subcircuits
      */
-    public void fileSaved(File saved) throws IOException {
-        library.invalidateElement(saved);
-        getCircuit().clearState();
-        version++;
+    boolean usesFile(File other) {
+        LibraryNode node = library.getElementNodeOrNull(other.getName());
+        return node != null && other.equals(node.getFile()) && usesFile(getCircuit(), other.getName(), new HashSet<>());
+    }
+
+    /**
+     * Checks if a circuit uses a file directly or through its subcircuits. Only names are
+     * compared, as in the library. In doubt the answer is true: a generic circuit can choose
+     * its subcircuits by code, and a subcircuit that can not be read can contain anything.
+     */
+    private boolean usesFile(Circuit circuit, String fileName, HashSet<String> visited) {
+        if (circuit.getAttributes().get(Keys.IS_GENERIC))
+            return true;
+        for (VisualElement ve : circuit.getElements()) {
+            // Some old files store a path.
+            String name = new File(ve.getElementName().replace('\\', '/')).getName();
+            if (name.equalsIgnoreCase(fileName))
+                return true;
+            if (!visited.add(name))
+                continue;
+            try {
+                ElementTypeDescription type = library.getElementType(ve.getElementName(), ve.getElementAttributes());
+                if (type instanceof ElementTypeDescriptionCustom
+                        && usesFile(((ElementTypeDescriptionCustom) type).getCircuit(), fileName, visited))
+                    return true;
+            } catch (ElementNotFoundException e) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -316,14 +512,12 @@ public final class DocumentSession {
     }
 
     /**
-     * Applies the saves that happened while this document simulated.
-     *
-     * @throws IOException IOException
+     * @return the files that were saved while this document simulated. The next call returns only newer ones.
      */
-    public void applyFilesSavedLater() throws IOException {
-        for (File f : savedDuringSimulation)
-            fileSaved(f);
+    public List<File> takeFilesSavedLater() {
+        List<File> files = new ArrayList<>(savedDuringSimulation);
         savedDuringSimulation.clear();
+        return files;
     }
 
     /**
@@ -457,6 +651,7 @@ public final class DocumentSession {
         if (sel.isEmpty())
             return;
         modify(new LabeledModification(Lang.get("mod_deletedSelection"), sel::delete));
+        partsRenumbered();
     }
 
     /**
@@ -561,6 +756,30 @@ public final class DocumentSession {
      */
     public static List<Key> getCircuitKeys() {
         return CircuitComponent.getAttrList();
+    }
+
+    /**
+     * Keeps the wire objects from before an edit. An edit moves these objects, and the circuit
+     * then replaces them by new ones in a new order.
+     */
+    private final class WatchedModification implements Modification<Circuit> {
+        private final Modification<Circuit> m;
+
+        private WatchedModification(Modification<Circuit> m) {
+            this.m = m;
+        }
+
+        @Override
+        public void modify(Circuit circuit) throws ModifyException {
+            wiresBefore.clear();
+            wiresBefore.addAll(circuit.getWires());
+            m.modify(circuit);
+        }
+
+        @Override
+        public String toString() {
+            return m.toString();
+        }
     }
 
     /**

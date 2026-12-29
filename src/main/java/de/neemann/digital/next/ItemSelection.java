@@ -59,6 +59,22 @@ public final class ItemSelection {
     }
 
     /**
+     * @param numbers knows the edits since then
+     * @param version the version that the wire numbers belong to
+     * @return the same items with the wire numbers of now
+     */
+    ItemSelection follow(WireNumbers numbers, int version) {
+        return new ItemSelection(elements, numbers.follow(wires, version));
+    }
+
+    /**
+     * @return true if wires are selected
+     */
+    boolean hasWires() {
+        return wires.length > 0;
+    }
+
+    /**
      * @return true if nothing is selected
      */
     public boolean isEmpty() {

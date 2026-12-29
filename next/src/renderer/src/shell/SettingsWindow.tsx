@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { core, dn } from '../api'
 import type { AttrsResult } from '../protocol'
 import { AttrEditor } from '../inspector/editors'
@@ -21,6 +21,8 @@ export function SettingsWindow({ page: first }: { page: Page }): React.JSX.Eleme
   const [data, setData] = useState<AttrsResult | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const kind = page === 'svg' ? 'svgSettings' : 'settings'
+  const shownKind = useRef(kind)
+  shownKind.current = kind
 
   useEffect(() => {
     core<{ language: string }>('app.hello').then((h) => {
@@ -42,19 +44,26 @@ export function SettingsWindow({ page: first }: { page: Page }): React.JSX.Eleme
     }
   }, [])
 
+  /** Shows the settings of this page, unless the user went on to the other page. */
+  const load = async (): Promise<void> => {
+    const r = await core<AttrsResult>(`${kind}.get`)
+    if (shownKind.current === kind) setData(r)
+  }
   useEffect(() => {
     setData(null)
-    core<AttrsResult>(`${kind}.get`).then(setData)
+    void load()
   }, [kind])
 
-  const apply = async (key: string, value: unknown): Promise<void> => {
+  const apply = async (key: string, value: unknown): Promise<boolean> => {
     try {
       const r = await core<{ restart: boolean }>(`${kind}.set`, { values: { [key]: value } })
       setNote(r.restart ? t('settingsRestart') : null)
-      setData(await core<AttrsResult>(`${kind}.get`))
+      await load()
       await dn.settingsChanged()
+      return true
     } catch (e) {
       setNote((e as Error).message)
+      return false
     }
   }
 
@@ -75,13 +84,13 @@ export function SettingsWindow({ page: first }: { page: Page }): React.JSX.Eleme
           <div key={a.key} className={['setting', a.type === 'bool' ? 'bool' : '', a.enabled ? '' : 'disabled'].join(' ')} title={a.description}>
             {a.type === 'bool' ? (
               <>
-                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => void apply(a.key, v)} />
+                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => apply(a.key, v)} />
                 <label htmlFor={`s-${a.key}`}>{a.name}</label>
               </>
             ) : (
               <>
                 <label htmlFor={`s-${a.key}`}>{a.name}</label>
-                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => void apply(a.key, v)} />
+                <AttrEditor id={`s-${a.key}`} a={a} onChange={(v) => apply(a.key, v)} />
               </>
             )}
           </div>
