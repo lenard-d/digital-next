@@ -48,7 +48,10 @@ export function MemoryFiles({ target, children }: { target?: Target; children: R
 
   async function transfer(part: Target, save: boolean, bigEndian?: boolean): Promise<void> {
     if (busy) return
-    if (field.current?.querySelector('[aria-invalid=true]')) return setError(t('memoryDraft'))
+    const draft = field.current?.querySelector('textarea')
+    if (draft?.getAttribute('aria-invalid') === 'true') return setError(t('memoryDraft'))
+    // An overflowing word is rejected before the core can update the stored data.
+    if (draft && /[1-9a-f][0-9a-f]{16}/i.test(draft.value)) return setError(t('memoryWidth', part.bits))
     setError('')
     setBusy(true)
     try {

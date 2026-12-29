@@ -47,6 +47,10 @@ test('load ROM data, reject invalid files, save and undo one load', async () => 
     await data.fill('aabbcc 112233')
     await inspector.getByRole('button', { name: /^(Save|Sichern)/ }).click()
     await expect.poll(() => readFileSync(saved, 'utf8').trim().split(/\s+/)).toEqual(['v2.0', 'raw', 'aabbcc', '112233'])
+    await data.fill('10000000000000000')
+    await inspector.getByRole('button', { name: /^(Save|Sichern)/ }).click()
+    await expect(inspector.getByRole('alert')).toBeVisible()
+    expect(readFileSync(saved, 'utf8').trim().split(/\s+/)).toEqual(['v2.0', 'raw', 'aabbcc', '112233'])
   } finally {
     await quit(app)
   }

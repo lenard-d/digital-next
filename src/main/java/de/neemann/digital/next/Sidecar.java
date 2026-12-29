@@ -259,6 +259,31 @@ public final class Sidecar {
             d.insertItems(items);
             return snapshot(d);
         });
+        registerInspector();
+        handlers.put("lib.tree", p -> {
+            DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
+            if (d == null)
+                d = defaultDoc();
+            return LibraryCatalog.tree(d.getLibrary(), d.getShapeFactory());
+        });
+        handlers.put("lib.preview", p -> {
+            DocumentSession d = doc(p);
+            VisualElement ve = d.createElement(p.getString("name"), null);
+            JSONObject values = p.optJSONObject("attrs");
+            if (values != null)
+                AttributeCodec.apply(d.getType(ve).getAttributeList(), values, ve.getElementAttributes());
+            ve.setRotation(p.optInt("rot", 0));
+            return SnapshotRenderer.renderStandalone(ve);
+        });
+
+        Simulation.register(this, handlers);
+        Features.register(this, handlers);
+        Tables tables = Tables.register(this, handlers);
+        FsmSessions.register(this, handlers, tables);
+        EditTools.register(this, handlers);
+    }
+
+    private void registerInspector() {
         handlers.put("doc.attrs", p -> {
             DocumentSession d = doc(p);
             int index = p.optInt("element", -1);
@@ -304,27 +329,6 @@ public final class Sidecar {
             desc.setShortName(name.endsWith(".dig") ? name.substring(0, name.length() - 4) : name);
             return SnapshotRenderer.renderShape(d.getShapeFactory().createCustomShape(desc, new ElementAttributes()));
         });
-        handlers.put("lib.tree", p -> {
-            DocumentSession d = docs.get(p.optInt(DOC_ID, -1));
-            if (d == null)
-                d = defaultDoc();
-            return LibraryCatalog.tree(d.getLibrary(), d.getShapeFactory());
-        });
-        handlers.put("lib.preview", p -> {
-            DocumentSession d = doc(p);
-            VisualElement ve = d.createElement(p.getString("name"), null);
-            JSONObject values = p.optJSONObject("attrs");
-            if (values != null)
-                AttributeCodec.apply(d.getType(ve).getAttributeList(), values, ve.getElementAttributes());
-            ve.setRotation(p.optInt("rot", 0));
-            return SnapshotRenderer.renderStandalone(ve);
-        });
-
-        Simulation.register(this, handlers);
-        Features.register(this, handlers);
-        Tables tables = Tables.register(this, handlers);
-        FsmSessions.register(this, handlers, tables);
-        EditTools.register(this, handlers);
     }
 
     private JSONObject renderItems(List<Movable> items) {
