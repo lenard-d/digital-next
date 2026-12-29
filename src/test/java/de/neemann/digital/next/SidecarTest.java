@@ -281,6 +281,19 @@ public class SidecarTest extends TestCase {
         call("sim.stop", p("docId", doc));
     }
 
+    public void testReadEndOfLargeMemory() {
+        int doc = call("doc.open", p("path", "next/tests/fixtures/high-address.dig")).getInt("docId");
+        JSONObject frame = call("sim.start", p("docId", doc));
+        assertTrue(frame.toString(), frame.getBoolean("running"));
+        JSONObject page = call("sim.memory", p("docId", doc, "element", 0, "offset", 131068));
+        call("sim.stop", p("docId", doc));
+        JSONArray words = page.getJSONArray("words");
+        assertEquals(4, words.length());
+        assertEquals("12345678", words.getString(1));
+        assertEquals("0", words.getString(3));
+        assertEquals(131072, page.getInt("size"));
+    }
+
     public void testTerminalOutputReachesInterface() {
         int doc = call("doc.new", p()).getInt("docId");
         JSONObject s = call("doc.insertElement", p("docId", doc, "name", "Terminal", "x", 400, "y", 0));
