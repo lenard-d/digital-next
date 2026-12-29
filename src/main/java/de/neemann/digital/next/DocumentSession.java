@@ -63,6 +63,8 @@ public final class DocumentSession {
     private final ElementLibrary library;
     private final ShapeFactory shapeFactory;
     private final UndoManager<Circuit> undo;
+    // The Values panel keeps the last recording after Stop.
+    private TimingCsv timingCsv;
     private File file;
     private int saves;
     private int version;
@@ -138,6 +140,16 @@ public final class DocumentSession {
             ve.setShapeFactory(shapeFactory);
         file = null;
         undo = new UndoManager<>(circuit);
+    }
+
+    void setTimingCsv(TimingCsv timingCsv) {
+        this.timingCsv = timingCsv;
+    }
+
+    TimingCsv getTimingCsv() {
+        if (timingCsv == null)
+            throw new IllegalStateException("No recorded signals");
+        return timingCsv;
     }
 
     /**
