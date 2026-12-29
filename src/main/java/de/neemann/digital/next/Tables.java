@@ -143,7 +143,7 @@ public final class Tables {
             return t.describe(id);
         });
         handlers.put("table.createCircuit", p ->
-                sidecar.addDocument(Features.synthesize(t.get(p), t.shapeFactory, p.optString("mode", "normal")), null));
+                sidecar.addDocument(Features.synthesize(t.get(p), p.optString("mode", "normal")), null));
         handlers.put("table.close", p -> {
             t.tables.remove(p.getInt(TABLE_ID));
             return null;
