@@ -320,7 +320,7 @@ export function AnalysisView({ mode }: { mode: SheetMode }): React.JSX.Element {
                 {kmaps.length > 1 && (
                   <div className="segmented small">
                     {kmaps.map((k, i) => (
-                      <button key={k.output} type="button" aria-pressed={i === kmapOut} onClick={() => setKmapOut(i)}>
+                      <button key={i} type="button" aria-pressed={i === kmapOut} onClick={() => setKmapOut(i)}>
                         {signalName(k.output)}
                       </button>
                     ))}
