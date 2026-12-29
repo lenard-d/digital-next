@@ -90,8 +90,22 @@ jobs:
       - name: UI tests (Linux, virtual display)
         if: runner.os == 'Linux'
         run: pnpm build && xvfb-run pnpm exec playwright test
+      - name: Wire trace screenshots
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wire-trace
+          path: next/test-results/trace-*.png
+          retention-days: 7
       - name: Package
         run: pnpm ${{ matrix.dist }}
+      - name: Circuit comparison screenshots
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: circuit-comparison
+          path: next/test-results/compare-*.png
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: digital-next-${{ runner.os }}
@@ -104,6 +118,14 @@ jobs:
             next/dist/latest*.yml
             next/dist/*.blockmap
           if-no-files-found: error
+
+      - name: Note screenshots
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: circuit-notes
+          path: next/test-results/notes-*.png
+          retention-days: 7
 
   start:
     name: Start test (${{ matrix.os }})

@@ -1,16 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { AttrInfo } from '../protocol'
 import { dn } from '../api'
 import { t } from '../../../shared/i18n'
+import { toast } from '../store'
+import { useTextDraft, type Accepted } from '../textDraft'
 
-type Props = { id: string; a: AttrInfo; onChange: (v: unknown) => void }
-
-/** Keeps typed text local until the user commits it, so one edit is one undo step. */
-function useDraft<T>(value: T): [T, (v: T) => void, boolean] {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  return [draft, setDraft, draft !== value]
-}
+type Props = { id: string; a: AttrInfo; onChange: (v: unknown) => Accepted }
 
 export function AttrEditor({ id, a, onChange }: Props): React.JSX.Element {
   switch (a.type) {
@@ -39,10 +34,10 @@ export function AttrEditor({ id, a, onChange }: Props): React.JSX.Element {
         </div>
       )
     case 'int':
-    case 'long':
       return <NumberEditor id={id} a={a} onChange={onChange} />
     case 'string':
     case 'invalue':
+    case 'long': // 64 bits do not fit into a JavaScript number; the core reads the text
       return <TextEditor id={id} a={a} onChange={onChange} />
     case 'text':
       return <AreaEditor id={id} a={a} onChange={onChange} rows={4} />
@@ -64,29 +59,27 @@ export function AttrEditor({ id, a, onChange }: Props): React.JSX.Element {
 }
 
 function NumberEditor({ id, a, onChange }: Props): React.JSX.Element {
-  const [draft, setDraft, dirty] = useDraft(String(a.value))
-  const commit = (): void => {
-    if (!dirty) return
-    const n = Number(draft)
-    if (Number.isFinite(n)) onChange(Math.round(n))
-    else setDraft(String(a.value))
-  }
+  const draft = useTextDraft(String(a.value), (text) => {
+    const n = Number(text)
+    return Number.isFinite(n) && onChange(Math.round(n))
+  })
   const listId = a.suggestions ? `${id}-list` : undefined
   return (
     <>
       <input
         id={id}
         type="number"
-        value={draft}
+        value={draft.text}
+        readOnly={draft.readOnly}
         min={a.min}
         max={a.max}
         list={listId}
         disabled={!a.enabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
+        onChange={(e) => draft.type(e.target.value)}
+        onBlur={() => void draft.send()}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') commit()
-          if (e.key === 'Escape') setDraft(String(a.value))
+          if (e.key === 'Enter') void draft.send()
+          if (e.key === 'Escape') draft.reset()
         }}
       />
       {a.suggestions && (
@@ -101,45 +94,44 @@ function NumberEditor({ id, a, onChange }: Props): React.JSX.Element {
 }
 
 function TextEditor({ id, a, onChange }: Props): React.JSX.Element {
-  const [draft, setDraft, dirty] = useDraft(String(a.value ?? ''))
-  const commit = (): void => {
-    if (dirty) onChange(draft)
-  }
+  const draft = useTextDraft(String(a.value ?? ''), onChange)
   return (
     <input
       id={id}
-      value={draft}
+      value={draft.text}
+      readOnly={draft.readOnly}
       spellCheck={false}
       disabled={!a.enabled}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onChange={(e) => draft.type(e.target.value)}
+      onBlur={() => void draft.send()}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit()
-        if (e.key === 'Escape') setDraft(String(a.value ?? ''))
+        if (e.key === 'Enter') void draft.send()
+        if (e.key === 'Escape') draft.reset()
       }}
     />
   )
 }
 
 function AreaEditor({ id, a, onChange, rows, code }: Props & { rows: number; code?: boolean }): React.JSX.Element {
-  const [draft, setDraft, dirty] = useDraft(String(a.value ?? ''))
+  const draft = useTextDraft(String(a.value ?? ''), onChange)
   return (
     <textarea
       id={id}
       className={code ? 'code' : undefined}
       rows={rows}
-      value={draft}
+      value={draft.text}
+      readOnly={draft.readOnly}
       spellCheck={false}
       disabled={!a.enabled}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => dirty && onChange(draft)}
+      onChange={(e) => draft.type(e.target.value)}
+      onBlur={() => void draft.send()}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) dirty && onChange(draft)
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void draft.send()
         if (e.key === 'Tab' && code) {
           e.preventDefault()
           const el = e.currentTarget
           const s = el.selectionStart
-          setDraft(draft.slice(0, s) + '\t' + draft.slice(el.selectionEnd))
+          draft.type(draft.text.slice(0, s) + '\t' + draft.text.slice(el.selectionEnd))
           requestAnimationFrame(() => el.setSelectionRange(s + 1, s + 1))
         }
       }}
@@ -149,28 +141,28 @@ function AreaEditor({ id, a, onChange, rows, code }: Props & { rows: number; cod
 
 function DataEditor({ id, a, onChange }: Props): React.JSX.Element {
   const words = (a.value as string[]) ?? []
-  const [draft, setDraft, dirty] = useDraft(words.join(' '))
   const [error, setError] = useState(false)
-  const commit = (): void => {
-    if (!dirty) return
-    const parts = draft.split(/[\s,]+/).filter(Boolean)
+  const draft = useTextDraft(words.join(' '), (text) => {
+    const parts = text.split(/[\s,]+/).filter(Boolean)
     if (parts.some((p) => !/^[0-9a-fA-F]+$/.test(p))) {
       setError(true)
-      return
+      toast(t('refusedText'), 'error')
+      return false
     }
     setError(false)
-    onChange(parts)
-  }
+    return onChange(parts)
+  })
   return (
     <textarea
       id={id}
       className="code"
       rows={6}
-      value={draft}
+      value={draft.text}
+      readOnly={draft.readOnly}
       aria-invalid={error}
       spellCheck={false}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onChange={(e) => draft.type(e.target.value)}
+      onBlur={() => void draft.send()}
     />
   )
 }
@@ -206,10 +198,10 @@ function ColorEditor({ id, a, onChange }: Props): React.JSX.Element {
 }
 
 function FileEditor({ id, a, onChange }: Props): React.JSX.Element {
-  const [draft, setDraft, dirty] = useDraft(String(a.value ?? ''))
+  const draft = useTextDraft(String(a.value ?? ''), onChange)
   return (
     <div className="file-editor">
-      <input id={id} value={draft} spellCheck={false} onChange={(e) => setDraft(e.target.value)} onBlur={() => dirty && onChange(draft)} />
+      <input id={id} value={draft.text} readOnly={draft.readOnly} spellCheck={false} onChange={(e) => draft.type(e.target.value)} onBlur={() => void draft.send()} />
       <button
         type="button"
         onClick={async () => {
@@ -224,7 +216,9 @@ function FileEditor({ id, a, onChange }: Props): React.JSX.Element {
 }
 
 function InverterEditor({ id, a, onChange }: Props): React.JSX.Element {
-  const inverted = new Set((a.value as string[]) ?? [])
+  // A second quick click must keep the first one, which the core has not answered yet.
+  const draft = useTextDraft(JSON.stringify(a.value ?? []), (text) => onChange(JSON.parse(text)))
+  const inverted = new Set(JSON.parse(draft.text) as string[])
   const options = (a.options ?? []) as string[]
   return (
     <div className="checks" id={id}>
@@ -237,7 +231,8 @@ function InverterEditor({ id, a, onChange }: Props): React.JSX.Element {
               const next = new Set(inverted)
               if (e.target.checked) next.add(name)
               else next.delete(name)
-              onChange([...next])
+              draft.type(JSON.stringify([...next]))
+              void draft.send(true)
             }}
           />
           {name}

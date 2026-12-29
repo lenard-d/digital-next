@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { run } from '../actions'
+import { accepted } from '../actions'
 import { useStore, type MachineTab } from '../store'
 import { t } from '../../../shared/i18n'
 import type { FsmState as FState, FsmTransition as FTrans } from '../protocol'
 import { machineEdit } from './machines'
 import { fitView } from './fit'
+import { useTextDraft, type Accepted } from '../textDraft'
 
 type P = { x: number; y: number }
 type Sel = { kind: 'state' | 'trans'; i: number } | null
@@ -41,7 +42,13 @@ export function FsmEditor({ tab }: { tab: MachineTab }): React.JSX.Element {
   const setView = (v: Partial<MachineTab['view']>): void => useStore.getState().setMachine(tab.id, (m) => ({ view: { ...m.view, ...v } }))
   const setOffset = (p: P): void => setView(p)
 
-  const editOp = (op: string, params: Record<string, unknown>): void => run(machineEdit(tab, op, params))
+  const editOp = (op: string, params: Record<string, unknown>): Promise<boolean> => accepted(machineEdit(tab, op, params))
+
+  // States and transitions were removed or replaced, so the selected index can mean another one.
+  useLayoutEffect(() => {
+    setSel(null)
+    setG({ type: 'none' })
+  }, [fsm.numbering])
 
   // An opened file shows its whole diagram, not a fixed part of it.
   useLayoutEffect(() => {
@@ -244,11 +251,11 @@ export function FsmEditor({ tab }: { tab: MachineTab }): React.JSX.Element {
           </div>
           <aside className="fsm-props">
             {selState && sel && (
-              <StateProps key={`s${sel.i}`} s={selState} isNew={sel.i === added} onChange={(v) => editOp('updateState', { index: sel.i, ...v })} />
+              <StateProps key={`s${sel.i}-${fsm.numbering}`} s={selState} isNew={sel.i === added} onChange={(v) => editOp('updateState', { index: sel.i, ...v })} />
             )}
             {selTrans && sel && (
               <TransProps
-                key={`t${sel.i}-${fsm.transitions.length}`}
+                key={`t${sel.i}-${fsm.transitions.length}-${fsm.numbering}`}
                 tr={selTrans}
                 names={states.map((s) => s.name)}
                 onChange={(v) => editOp('updateTransition', { index: sel.i, ...v })}
@@ -285,27 +292,27 @@ function toward(s: FState, c: P): P {
   return { x: s.x + (dx / l) * s.r, y: s.y + (dy / l) * s.r }
 }
 
-function Field({ label, value, onCommit, mono, autoFocus }: { label: string; value: string; onCommit: (v: string) => void; mono?: boolean; autoFocus?: boolean }): React.JSX.Element {
-  const [v, setV] = useState(value)
-  useEffect(() => setV(value), [value])
+function Field({ label, value, onCommit, mono, autoFocus }: { label: string; value: string; onCommit: (v: string) => Accepted; mono?: boolean; autoFocus?: boolean }): React.JSX.Element {
+  const draft = useTextDraft(value, onCommit)
   return (
     <div className="attr">
       <label>{label}</label>
       <input
         className={mono ? 'mono' : undefined}
-        value={v}
+        value={draft.text}
+        readOnly={draft.readOnly}
         spellCheck={false}
         autoFocus={autoFocus}
         onFocus={(e) => autoFocus && e.target.select()}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={() => v !== value && onCommit(v)}
-        onKeyDown={(e) => e.key === 'Enter' && v !== value && onCommit(v)}
+        onChange={(e) => draft.type(e.target.value)}
+        onBlur={() => void draft.send()}
+        onKeyDown={(e) => e.key === 'Enter' && void draft.send()}
       />
     </div>
   )
 }
 
-function StateProps({ s, isNew, onChange }: { s: FState; isNew: boolean; onChange: (v: Record<string, unknown>) => void }): React.JSX.Element {
+function StateProps({ s, isNew, onChange }: { s: FState; isNew: boolean; onChange: (v: Record<string, unknown>) => Accepted }): React.JSX.Element {
   return (
     <div className="attr-list">
       <h3>{t('fsmState')}</h3>
@@ -325,7 +332,7 @@ function StateProps({ s, isNew, onChange }: { s: FState; isNew: boolean; onChang
   )
 }
 
-function TransProps({ tr, names, onChange }: { tr: FTrans; names: string[]; onChange: (v: Record<string, unknown>) => void }): React.JSX.Element {
+function TransProps({ tr, names, onChange }: { tr: FTrans; names: string[]; onChange: (v: Record<string, unknown>) => Accepted }): React.JSX.Element {
   return (
     <div className="attr-list">
       <h3>{t('fsmTransition')}</h3>

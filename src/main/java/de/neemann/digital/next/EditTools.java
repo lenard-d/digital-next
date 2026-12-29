@@ -138,8 +138,11 @@ public final class EditTools {
         });
         handlers.put("export.zip", p -> {
             DocumentSession d = sidecar.doc(p);
-            new ExportZipAction(null).export(new java.io.File(p.getString("path")), d.getCircuit(), d.getLibrary());
-            return null;
+            // The subcircuits come from their files, so unsaved changes in another tab would be missing.
+            JSONArray unsaved = sidecar.unsavedParts(d);
+            if (unsaved.isEmpty())
+                new ExportZipAction(null).export(new java.io.File(p.getString("path")), d.getCircuit(), d.getLibrary(), p.getString("name"));
+            return new JSONObject().put("unsaved", unsaved);
         });
         handlers.put("test.folder", p -> {
             FolderTestRunner r = new FolderTestRunner(new java.io.File(p.getString("folder")));
@@ -174,8 +177,10 @@ public final class EditTools {
                 names.add(arr.getString(i));
             if (kind.equals("measurements"))
                 d.modify(new ModifyMeasurementOrdering(names));
-            else
+            else {
                 d.modify(new Reorder(kind, names, Lang.get(kind.equals("inputs") ? "menu_orderInputs" : "menu_orderOutputs")));
+                d.partsRenumbered();
+            }
             return sidecar.snapshot(d);
         });
     }

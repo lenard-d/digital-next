@@ -123,6 +123,14 @@ public class ModelEntry {
     }
 
     /**
+     * @param index input in the order used by applyInputs, excluding bidirectional pins
+     * @return the physical input before optional inversion
+     */
+    public Pin getInputPin(int index) {
+        return pins.getInputs().get(inputNames.get(index).getName());
+    }
+
+    /**
      * @return the pins of this model entry
      */
     public Pins getPins() {

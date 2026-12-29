@@ -7,6 +7,12 @@ import { createInterface } from 'node:readline'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
 
+/**
+ * Ids per process of the core. A core that starts again after a crash continues with new ids, so an old tab
+ * can never act on a new file.
+ */
+const IDS_PER_START = 1_000_000
+
 export type SidecarError = Error & { detail?: string }
 
 /**
@@ -16,6 +22,7 @@ export type SidecarError = Error & { detail?: string }
 export class Sidecar {
   private proc: ChildProcessWithoutNullStreams | null = null
   private nextId = 1
+  private starts = 0
   private readonly pending = new Map<number, Pending>()
   private stderrTail: string[] = []
 
@@ -32,6 +39,7 @@ export class Sidecar {
       '-cp',
       jar,
       'de.neemann.digital.next.Sidecar',
+      String(this.starts++ * IDS_PER_START + 1),
     ]
     const proc = spawn(java, args, { stdio: ['pipe', 'pipe', 'pipe'] })
     this.proc = proc

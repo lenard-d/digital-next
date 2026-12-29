@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { command, launch, quit } from './app'
+import { resolve } from 'node:path'
+import { clickElement, command, launch, quit } from './app'
 
 const activeIndex = (win: Page): Promise<number> =>
   win.evaluate(() => {
@@ -58,5 +59,32 @@ test('many tabs scroll inside the title bar and ⌥⌘←/→ switch tabs', asyn
   await win.keyboard.press('ControlOrMeta+Alt+ArrowLeft')
   await expect.poll(() => activeIndex(win)).toBe(count - 1)
   await expect.poll(() => activeTabVisible(win)).toBe(true)
+  await quit(app)
+})
+
+test('⌘W does not close the tab behind an open sheet', async () => {
+  const { app, win } = await launch()
+  const tabs = win.locator('.tab')
+  await command(app, 'openPath', resolve(__dirname, '../../docs/demo/Mehrheit.dig'))
+  await command(app, 'openPath', resolve(__dirname, '../../src/main/dig/combinatorial/HalfSub.dig'))
+  for (const sheet of ['stats', 'compareOpened', 'truthTable']) {
+    await clickElement(win, 0)
+    if (sheet === 'compareOpened') {
+      await win.keyboard.press('ArrowRight')
+      await command(app, 'fit') // is done when the move is done
+    }
+    await command(app, sheet)
+    await expect(win.getByRole('dialog')).toBeVisible()
+    await win.keyboard.press('ControlOrMeta+w')
+    await command(app, 'closeTab')
+    await expect(tabs).toHaveCount(2)
+    await win.getByRole('dialog').press('Escape')
+    await expect(win.getByRole('dialog')).toHaveCount(0)
+  }
+  // The command palette is no such sheet.
+  await command(app, 'undo') // an unchanged circuit closes without a question
+  await command(app, 'commandPalette')
+  await win.getByRole('option', { name: /^(Close Tab|Tab schließen)/ }).click()
+  await expect(tabs).toHaveCount(1)
   await quit(app)
 })

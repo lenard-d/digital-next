@@ -17,11 +17,13 @@ export function TestPanel({ doc }: { doc: DocState }): React.JSX.Element {
       </div>
     )
   if (res.cases.length === 0) return <p className="panel-empty muted">{t('testsNone')}</p>
+  // The results stay readable while the user repairs the circuit, but no longer count.
+  const stale = res.revision !== doc.snapshot.revision
   const passed = res.cases.filter((c) => c.passed).length
   return (
-    <div className="tests">
-      <div className={`test-summary ${passed === res.cases.length ? 'ok' : 'fail'}`}>
-        <strong>{t('testsPassed', passed, res.cases.length)}</strong>
+    <div className={stale ? 'tests stale' : 'tests'}>
+      <div className={`test-summary ${stale ? '' : passed === res.cases.length ? 'ok' : 'fail'}`}>
+        <strong>{stale ? t('testsStale') : t('testsPassed', passed, res.cases.length)}</strong>
         <span className="spacer" />
         <div className="segmented small" role="radiogroup">
           <button type="button" role="radio" aria-checked={onlyFailed} onClick={() => setOnlyFailed(true)}>
@@ -48,6 +50,7 @@ export function TestPanel({ doc }: { doc: DocState }): React.JSX.Element {
               </span>
             </button>
             {c.error && <p className="test-error">{c.error}</p>}
+            {open && c.truncated && <p className="muted small">{t('testTruncated')}</p>}
             {open && rows.length > 0 && (
               <div className="table-scroll">
                 <table className="data-table">

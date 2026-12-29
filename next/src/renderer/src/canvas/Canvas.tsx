@@ -1,14 +1,16 @@
+import { useWireTrace, WireTrace } from './WireTrace'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { svgCache, useStore, type DocState, type Selection, EMPTY_SEL } from '../store'
-import { edit, openPath, rememberElement, run, simCall, toggleSim } from '../actions'
+import { edit, numberPin, openPath, run, simCall, toggleSim } from '../actions'
 import {
   bodyBox, circuitBox, fitView, GRID, hitConnector, hitElement, hitWire, itemsInBox, normBox, route, snap, snapPt, toWorld, zoomAt,
   type Pt, type View,
 } from './geometry'
-import { cancelFloating, useInsert, type Floating } from './insert'
-import type { ElementInfo, Snapshot, WireInfo } from '../protocol'
+import { cancelFloating, place, useInsert, type Floating } from './insert'
+import type { ElementInfo, WireInfo } from '../protocol'
 import { InputPopover, type EditValue } from './InputPopover'
 import { t } from '../../../shared/i18n'
+import { CircuitNotes } from '../notes/CircuitNotes'
 import { dn } from '../api'
 
 /**
@@ -79,11 +81,15 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   const setDoc = useStore((s) => s.setDoc)
 
   const sim = doc.sim
+  const trace = useWireTrace(doc.id, sim?.wk)
   const elements = sim ? sim.elements : doc.snapshot.elements
   const wires = sim ? sim.wires : doc.snapshot.wires
   const ek = sim ? sim.ek : elements.map((e) => e.k)
   const wk = sim ? sim.wk : wires.map((w) => w.k)
   const view: View = doc.view ?? { x: size.w / 2, y: size.h / 2, scale: 1 }
+
+  // A later run can have other element numbers.
+  useEffect(() => setEditValue(null), [sim?.run])
 
   const setView = useCallback((v: View) => setDoc(doc.id, () => ({ view: v })), [doc.id, setDoc])
 
@@ -170,20 +176,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
 
   const placeFloating = async (p: Pt, keep: boolean): Promise<void> => {
     const f = useInsert.getState().floating
-    if (!f) return
-    const o = floatingOrigin(f, p)
-    if (f.kind === 'element') {
-      rememberElement(f.name)
-      const s = await edit('doc.insertElement', { name: f.name, x: o.x, y: o.y, rot: f.rot })
-      if (s) select({ elements: [s.elements.length - 1], wires: [] })
-      if (!keep) cancelFloating()
-      else useInsert.getState().set({ ...f, dragging: false })
-    } else {
-      const before = doc.snapshot
-      const s = await edit('doc.paste', { text: f.text, dx: o.x, dy: o.y })
-      if (s) select(newItems(before, s))
-      cancelFloating()
-    }
+    if (f) await place(floatingOrigin(f, p), keep)
   }
 
   // A component dragged out of the palette is placed where the pointer is released.
@@ -234,7 +227,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
 
     if (sim) {
       const onElement = elements.some((el) => el.interactive && p.x >= el.box[0] && p.x <= el.box[2] && p.y >= el.box[1] && p.y <= el.box[3])
-      if (onElement) run(simCall('sim.mouse', { type: 'press', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }))
+      if (onElement) run(simCall('sim.mouse', { type: 'press', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }, sim?.run))
       setGesture({ type: 'sim', sx, sy, world: p, moved: false, onElement, view })
       return
     }
@@ -251,12 +244,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
 
     const mods = e.shiftKey || e.metaKey
     const ei = hitElement(elements, p)
-    const wizard = useStore.getState().pinWizard
-    if (wizard !== null) {
+    if (useStore.getState().pinWizard !== null) {
       // Pin numbering mode: each click on an input or output gives it the next number.
       const el = ei >= 0 ? elements[ei] : null
       if (el && (el.name === 'In' || el.name === 'Out' || el.name === 'Clock')) {
-        run(edit('edit.setPinNumber', { element: ei, pin: String(wizard) }).then(() => useStore.setState({ pinWizard: wizard + 1 })))
+        run(numberPin(ei))
       }
       return
     }
@@ -304,7 +296,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       case 'sim': {
         const moved = g.moved || Math.hypot(sx - g.sx, sy - g.sy) > DRAG_THRESHOLD_PX
         if (g.onElement) {
-          if (moved) run(simCall('sim.mouse', { type: 'drag', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }))
+          if (moved) run(simCall('sim.mouse', { type: 'drag', x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }, sim?.run))
         } else if (moved) setView({ ...g.view, x: g.view.x + sx - g.sx, y: g.view.y + sy - g.sy })
         if (moved !== g.moved) setGesture({ ...g, moved })
         return
@@ -352,16 +344,20 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     const p = world(e)
     switch (g.type) {
       case 'sim':
+        if (!g.onElement && !g.moved) {
+          const wire = hitWire(wires, g.world, WIRE_HIT_PX / view.scale)
+          trace.setTarget(wire < 0 ? null : { wire, bit: 0 })
+        }
         if (g.onElement) {
           const base = { x: Math.round(p.x), y: Math.round(p.y), sx: Math.round(e.screenX), sy: Math.round(e.screenY) }
           run(
             (async () => {
-              await simCall('sim.mouse', { type: 'release', ...base })
+              await simCall('sim.mouse', { type: 'release', ...base }, sim?.run)
               if (!g.moved) {
-                const r = (await simCall('sim.mouse', { type: 'click', x: Math.round(g.world.x), y: Math.round(g.world.y), sx: base.sx, sy: base.sy })) as { editValue?: EditValue } | null
-                if (r?.editValue) setEditValue(r.editValue)
+                const r = (await simCall('sim.mouse', { type: 'click', x: Math.round(g.world.x), y: Math.round(g.world.y), sx: base.sx, sy: base.sy }, sim?.run)) as { editValue?: Omit<EditValue, 'run'> } | null
+                if (sim && r?.editValue) setEditValue({ run: sim.run, ...r.editValue })
                 const m = (r as { memory?: { element: number } } | null)?.memory
-                if (m) useStore.setState({ memoryOf: m.element })
+                if (sim && m) useStore.setState({ memoryOf: { run: sim.run, element: m.element } })
               }
             })(),
           )
@@ -379,7 +375,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
         }
         break
       case 'move':
-        if (g.dx !== 0 || g.dy !== 0) run(edit('doc.move', { ...doc.selection, dx: g.dx, dy: g.dy }, doc.selection))
+        if (g.dx !== 0 || g.dy !== 0) run(edit('doc.move', { ...doc.selection, dx: g.dx, dy: g.dy }))
         break
       case 'wire': {
         if (!g.chained) {
@@ -505,10 +501,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
   useEffect(() => {
     const canvasHasFocus = (): boolean => {
       const a = document.activeElement
+      if (a?.closest('.circuit-notes')) return false
       return !modalOpen() && (!a || a === document.body || !!ref.current?.contains(a))
     }
     const down = (e: KeyboardEvent): void => {
-      if (isTyping(e)) return
+      if (isTyping(e) || (e.target instanceof Element && e.target.closest('.wire-trace'))) return
       if (e.key === ' ' && !e.metaKey && !e.ctrlKey && canvasHasFocus()) {
         e.preventDefault()
         if (!e.repeat) {
@@ -544,6 +541,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
     if (!sim) return
     const send = (pressed: boolean) => (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.repeat || modalOpen()) return
+      if (e.target instanceof Element && e.target.closest('.wire-trace')) return
       if (e.key === ' ' || e.key === 'Escape') return
       run(simCall('sim.key', { code: awtKeyCode(e), pressed }))
     }
@@ -616,6 +614,7 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
       onWheel={onWheel}
       onContextMenu={onContextMenu}
     >
+      {!presentation && <CircuitNotes key={doc.id} snapshot={doc.snapshot} view={view} size={size} running={!!sim} />}
       <svg className="canvas-svg" width={size.w} height={size.h}>
         <defs>
           <pattern
@@ -638,6 +637,9 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
             </g>
           )}
           <Layer elements={elements} wires={wires} ek={ek} wk={wk} hidden={hidden} presentation={presentation} />
+          {sim && wires[trace.preview] && <SelectionMarks elements={elements} wires={wires}
+            sel={{ elements: [], wires: [trace.preview] }} hidden={false} />}
+          {sim && trace.marks && <SelectionMarks elements={elements} wires={wires} sel={trace.marks} hidden={false} />}
           {!sim && <SelectionMarks elements={elements} wires={wires} sel={doc.selection} hidden={!!moving} />}
           {moving && (
             <MovePreview elements={elements} wires={wires} sel={doc.selection} dx={moving.dx} dy={moving.dy} ek={ek} wk={wk} />
@@ -654,9 +656,11 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
           {floating && pointer && <FloatingGhost f={floating} origin={floatingOrigin(floating, pointer)} />}
         </g>
       </svg>
+      {sim && wires.length > 0 && <WireTrace trace={trace} wires={wires} />}
       {empty && !sim && <EmptyState />}
       {editValue && (
         <InputPopover
+          key={`${editValue.run}-${editValue.element}`}
           value={editValue}
           view={view}
           onClose={() => {
@@ -767,13 +771,6 @@ function union(a: number[], b: number[]): number[] {
   return [...new Set([...a, ...b])]
 }
 
-/** Items added by an edit: indices at the end of the new snapshot. */
-function newItems(before: Snapshot, after: Snapshot): Selection {
-  const el: number[] = []
-  for (let i = before.elements.length; i < after.elements.length; i++) el.push(i)
-  return { elements: el, wires: [] }
-}
-
 /**
  * True while a modal sheet (truth table, help, memory, ...) is open.
  * Its keys belong to the sheet, not to the circuit behind it.
@@ -786,7 +783,8 @@ export function isTyping(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null
   if (!el) return false
   const tag = el.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+  // The inspector has the focus itself only while it waits for the field that the user asked for.
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable || el.classList.contains('inspector')
 }
 
 /** Maps a browser key to the Java AWT key code that Digital uses for button shortcuts. */

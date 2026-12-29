@@ -1,21 +1,25 @@
+import { CompareSheet } from './compare/CompareSheet'
 import { useEffect, useState } from 'react'
 import { TabStrip } from './shell/TabStrip'
 import { activeDoc, useActiveDoc, useActiveMachine, useStore, applyFrame, toast, type DocState, type MachineTab } from './store'
 import { Canvas } from './canvas/Canvas'
 import { Palette } from './palette/Palette'
 import { Inspector } from './inspector/Inspector'
-import { applySnapshot, closeAll, run, showSimError, openPath, refreshFromDisk } from './actions'
+import { applySnapshot, loadLibrary, run, showSimError, openPath, refreshFromDisk } from './actions'
 import { installShortcuts, runCommand, runMenuCommand } from './commands'
 import { dn, core } from './api'
 import type { SimError, SimFrame, Snapshot } from './protocol'
 import { Welcome } from './shell/Welcome'
 import { BottomPanel } from './panels/BottomPanel'
+import { restoreTabs } from './recovery'
+import { blockedByNote } from './notes/NoteEditor'
 import { CommandPalette } from './shell/CommandPalette'
 import { AnalysisView } from './analysis/AnalysisView'
 import { ShortcutsSheet } from './shell/ShortcutsSheet'
 import { ComponentHelp } from './shell/ComponentHelp'
 import { useMenuSync } from './shell/menuSync'
 import { useAutoSave } from './shell/autoSave'
+import { closeWindow } from './shell/closeWindow'
 import { applyUiSettings } from './shell/uiSettings'
 import { StatsSheet } from './shell/StatsSheet'
 import { OrderSheet } from './shell/OrderSheet'
@@ -30,7 +34,7 @@ import { setLanguage, t } from '../../shared/i18n'
 export function App(): React.JSX.Element {
   const doc = useActiveDoc()
   const machine = useActiveMachine()
-  const { paletteOpen, inspectorOpen, panelOpen, presentation, commandOpen, analysisOpen, shortcutsOpen, statsOpen, orderKind, prompt, memoryOf, helpFor, toasts } = useStore()
+  const { paletteOpen, inspectorOpen, panelOpen, presentation, commandOpen, analysisOpen, analysisSession, shortcutsOpen, statsOpen, orderKind, prompt, memoryOf, helpFor, toasts } = useStore()
   const [ready, setReady] = useState(false)
   const [dropping, setDropping] = useState(false)
   useMenuSync()
@@ -42,21 +46,18 @@ export function App(): React.JSX.Element {
       dn.onSidecarEvent((name, params) => {
         if (name === 'sim.frame') applyFrame(params as SimFrame)
         else if (name === 'doc.changed') applySnapshot(params as Snapshot)
+        else if (name === 'lib.changed') run(loadLibrary((params as { docId: number }).docId))
         else if (name === 'sim.error') {
           const e = params as SimError
           if (e.docId !== undefined) showSimError(e.docId, e)
         } else if (name === 'sidecar.exit') {
           toast(t('coreStopped'), 'error')
-          for (const d of useStore.getState().docs) useStore.getState().setDoc(d.id, () => ({ sim: null }))
+          run(restoreTabs())
         }
       }),
       dn.onCloseRequest(() => {
-        run(
-          (async () => {
-            if (await closeAll()) await dn.closeOk()
-            else await dn.closeCancelled()
-          })(),
-        )
+        if (blockedByNote()) void dn.closeCancelled()
+        else run(closeWindow())
       }),
       installShortcuts(),
       dn.onSettingsChanged(() => {
@@ -96,6 +97,7 @@ export function App(): React.JSX.Element {
   const onDrop = (e: React.DragEvent): void => {
     e.preventDefault()
     setDropping(false)
+    if (blockedByNote()) return
     for (const f of Array.from(e.dataTransfer.files)) {
       const path = dn.pathForFile(f)
       if (/\.(dig|fsm|tru)$/i.test(path)) run(openPath(path))
@@ -141,13 +143,14 @@ export function App(): React.JSX.Element {
       </div>
       {doc && <StatusBar doc={doc} />}
       {commandOpen && <CommandPalette />}
-      {analysisOpen && (doc || analysisOpen !== 'circuit') && <AnalysisView doc={doc} mode={analysisOpen} />}
+      {analysisOpen && <AnalysisView key={analysisSession} mode={analysisOpen} />}
+      <CompareSheet />
       {shortcutsOpen && <ShortcutsSheet />}
-      {statsOpen && doc && <StatsSheet doc={doc} />}
-      {orderKind && doc && <OrderSheet doc={doc} kind={orderKind} />}
+      {statsOpen && doc && <StatsSheet key={doc.id} doc={doc} />}
+      {orderKind && doc && <OrderSheet key={`${doc.id}-${orderKind}`} doc={doc} kind={orderKind} />}
       {prompt && <PromptSheet key={prompt.title} />}
       <FolderTestsSheet />
-      {memoryOf !== null && doc?.sim && <MemorySheet doc={doc} element={memoryOf} />}
+      {memoryOf && doc?.sim?.run === memoryOf.run && <MemorySheet doc={doc} element={memoryOf.element} />}
       {helpFor !== null && <ComponentHelp name={helpFor} />}
       {dropping && <div className="drop-overlay">{t('dropToOpen')}</div>}
       <div className="toasts" role="status" aria-live="polite">
@@ -210,7 +213,7 @@ function SimBar({ doc }: { doc: DocState }): React.JSX.Element | null {
   if (pinWizard !== null && !sim)
     return (
       <div className="simbar wizard-banner" role="status">
-        <span className="msg">{t('pinWizardBanner', pinWizard)}</span>
+        <span className="msg">{t('pinWizardBanner', pinWizard.next)}</span>
         <button type="button" onClick={() => useStore.setState({ pinWizard: null })}>
           {t('close')}
         </button>

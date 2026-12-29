@@ -22,6 +22,7 @@ import de.neemann.digital.analyse.parser.Parser;
 import de.neemann.digital.builder.circuit.CircuitBuilder;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.shapes.ShapeFactory;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -42,7 +43,11 @@ public final class Tables {
     private final HashMap<Integer, UndoManager<TruthTable>> histories = new HashMap<>();
     private final HashMap<Integer, TruthTable> tables = new HashMap<>();
     private final ShapeFactory shapeFactory = new ShapeFactory(new ElementLibrary());
-    private int nextId = 1;
+    private final Sidecar sidecar;
+
+    private Tables(Sidecar sidecar) {
+        this.sidecar = sidecar;
+    }
 
     /**
      * Registers the request handlers
@@ -52,7 +57,7 @@ public final class Tables {
      * @return the table sessions
      */
     static Tables register(Sidecar sidecar, Map<String, Sidecar.Handler> handlers) {
-        Tables t = new Tables();
+        Tables t = new Tables(sidecar);
         handlers.put("table.new", p -> {
             TruthTable tt = new TruthTable();
             int inputs = Math.max(1, Math.min(MAX_INPUTS, p.optInt("inputs", 3)));
@@ -138,6 +143,12 @@ public final class Tables {
             return new JSONObject().put("text", text);
         });
         handlers.put("table.open", p -> t.add(TruthTable.readFromFile(new File(p.getString("path")))));
+        handlers.put("table.restore", p -> {
+            int id = p.getInt(TABLE_ID);
+            if (!t.tables.containsKey(id))
+                t.tables.put(id, restore(p));
+            return t.describe(id);
+        });
         handlers.put("table.createCircuit", p ->
                 sidecar.addDocument(Features.synthesize(t.get(p), t.shapeFactory, p.optString("mode", "normal")), null));
         handlers.put("table.close", p -> {
@@ -161,6 +172,22 @@ public final class Tables {
         return t;
     }
 
+    /** Creates a table again after a crash of the core, from what {@link #describe(int)} sent. */
+    private static TruthTable restore(JSONObject p) {
+        TruthTable tt = new TruthTable();
+        for (Object name : p.getJSONArray("inputs"))
+            tt.addVariable((String) name);
+        for (Object name : p.getJSONArray("outputs"))
+            tt.addResult((String) name);
+        JSONArray rows = p.getJSONArray("rows");
+        for (int r = 0; r < rows.length(); r++)
+            for (int c = tt.getVars().size(); c < tt.getCols(); c++) {
+                String v = rows.getJSONArray(r).getString(c);
+                tt.setValue(r, c, v.equals("x") ? 2 : Integer.parseInt(v));
+            }
+        return tt;
+    }
+
     /**
      * Adds a table session
      *
@@ -168,7 +195,7 @@ public final class Tables {
      * @return the description of the new table
      */
     JSONObject add(TruthTable tt) {
-        int id = nextId++;
+        int id = sidecar.newId();
         tables.put(id, tt);
         return describe(id);
     }

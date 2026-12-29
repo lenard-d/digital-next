@@ -1,19 +1,25 @@
+import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
 import {
-  applySnapshot, edit,
+  accepted, applySnapshot, edit, extractSubcircuit,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
-  revertToOpened, runTests, save, selectAll, settled, simCall, startSim, stopSim, undo,
+  revertToOpened, runTests, save, selectAll, copiedParts, settled, simCall, startSim, stopSim, undo,
 } from './actions'
-import { activeDoc, activeMachine, toast, useStore, type MachineTab } from './store'
+import { activeDoc, activeMachine, isOwnFile, toast, useStore, type MachineTab } from './store'
 import type { FolderTestFile, LibNode, Snapshot } from './protocol'
 import { t } from '../../shared/i18n'
 import { beginInsert, beginPaste, rotateFloating, useInsert } from './canvas/insert'
 import { core, dn } from './api'
+import { sendTypedText } from './textDraft'
 import { exportImage, exportHdl, exportZip } from './exporting'
 import { GRID } from './canvas/geometry'
 import { isTyping, modalOpen } from './canvas/Canvas'
+import { blockedByNote } from './notes/NoteEditor'
 import { closeMachine, machineCall, openMachine, saveMachine } from './fsm/machines'
+import { trackEdit } from './tabEdits'
 import { setAutoSave } from './shell/autoSave'
+import { closeWindow } from './shell/closeWindow'
+import { openTableSheet } from './analysis/tableSheet'
 
 const view = (detail: string): void => {
   window.dispatchEvent(new CustomEvent('dn-view', { detail }))
@@ -26,13 +32,20 @@ let menuCommandsDone = 0
  * UI tests wait for this count, so they do not read the state too early.
  */
 export function runMenuCommand(id: string, arg?: unknown): void {
-  runCommand(id, arg)
+  // The dialog owns an unapplied draft. Menu actions must not switch documents or modes.
+  if (!blockedByNote()) runCommand(id, arg)
   void settled().then(() => menuCommandsDone++)
 }
 export const menuCommandsDoneCount = (): number => menuCommandsDone
 
+/** The command palette closes before it runs a command, but it can still be in the document then. */
+const sheetOpen = (): boolean =>
+  useStore.getState().commandOpen || document.querySelector('[role="dialog"]:not(.command-palette)') !== null
+
 /** Runs a command from the menu, the command palette or a shortcut. */
 export function runCommand(id: CommandId | string, arg?: unknown): void {
+  // Undo and redo in a text field change only the text, so it stays open.
+  if (!((id === 'undo' || id === 'redo') && editingText())) void sendTypedText()
   const st = useStore.getState()
   const d = activeDoc()
   if (st.analysisOpen && (id === 'undo' || id === 'redo')) {
@@ -43,6 +56,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
   if (id.startsWith('openPath:')) return run(openPath(id.slice(9)))
   if (id.startsWith('help:')) return st.set({ helpFor: id.slice(5) })
   if (id.startsWith('tableExport:')) return void window.dispatchEvent(new CustomEvent('dn-table-export', { detail: id.slice(12) }))
+  // The tab behind an open sheet would close, and the sheet would stay.
+  if (id === 'closeTab' && st.activeId !== null && sheetOpen()) return
   const m = activeMachine()
   if (m && runMachineCommand(id, m)) return
   switch (id) {
@@ -52,10 +67,14 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'save': return void run(save())
     case 'saveAs': return void run(save(d, true))
     case 'autoSave': return run(setAutoSave(!st.autoSave))
+    case 'compareOpened':
+    case 'compareFile':
+      if (d && !d.sim) run(compareCircuit(d, id))
+      return
     case 'revertToOpened': return run(revertToOpened())
     case 'closeTab':
       // ⌘W on an empty window closes the window, as in other Mac apps.
-      if (!d) return void dn.closeOk()
+      if (!d) return run(closeWindow())
       return run(closeDoc())
     case 'exportSvg': return run(exportImage('svg'))
     case 'exportPng': return run(exportImage('png'))
@@ -74,7 +93,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       )
     case 'gifStop':
       if (!d?.sim) return
-      return run(simCall('sim.gifStop').then((r) => toast(t('gifSaved', (r as { frames: number }).frames))))
+      return run(simCall('sim.gifStop').then((r) => r && toast(t('gifSaved', (r as { frames: number }).frames))))
     case 'reloadLibrary':
       if (!d) return
       return run(core<LibNode>('lib.reload', { docId: d.id }).then((library) => st.setDoc(d.id, () => ({ library }))))
@@ -83,9 +102,11 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
         (async () => {
           const r = (await dn.openDialog({ directory: true })) as string[]
           if (!r[0]) return
-          st.set({ folderTests: { folder: r[0], files: null } })
+          const asked = { folder: r[0], files: null }
+          st.set({ folderTests: asked })
           const res = await core<{ files: FolderTestFile[] }>('test.folder', { folder: r[0] })
-          st.set({ folderTests: { folder: r[0], files: res.files } })
+          // The user can have closed the sheet or started another folder.
+          if (useStore.getState().folderTests === asked) st.set({ folderTests: { folder: r[0], files: res.files } })
         })(),
       )
     case 'undo':
@@ -107,12 +128,26 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       return run(
         (async () => {
           if (!d || (d.selection.elements.length === 0 && d.selection.wires.length === 0)) return
-          const r = await core<{ text: string | null }>('doc.copy', { docId: d.id, ...d.selection })
-          if (r.text) await beginPaste(r.text)
+          const copy = await copiedParts(d)
+          if (copy?.text) await beginPaste(copy.text)
         })(),
       )
     case 'delete': return run(deleteSelection())
     case 'selectAll': return selectAll()
+    case 'extract':
+      if (!d) return
+      if (d.sim) return toast(t('editLocked'))
+      if (!d.snapshot.file) return toast(t('extractSave'))
+      if (!isOwnFile(d.snapshot.file)) return toast(t('extractExample'))
+      if (!d.selection.elements.length) return toast(t('extractSelect'))
+      return st.set({
+        prompt: {
+          title: t('extract'),
+          label: t('extractName'),
+          value: '',
+          onSubmit: (name) => accepted(extractSubcircuit(d, name)),
+        },
+      })
     case 'rotate':
       if (useInsert.getState().floating) return run(rotateFloating())
       return run(rotateSelection())
@@ -140,8 +175,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'runTests': return run(runTests())
     case 'values': return st.set({ panelOpen: true, panelTab: 'values' })
     case 'graph': return st.set({ panelOpen: true, panelTab: 'values' })
-    case 'truthTable': return st.set({ analysisOpen: 'circuit' })
-    case 'expression': return st.set({ analysisOpen: 'expression' })
+    case 'truthTable': return d && run(openTableSheet('circuit'))
+    case 'expression': return run(openTableSheet('expression'))
     case 'stats': return st.set({ statsOpen: true })
     case 'labelPins': return void run(edit('edit.labelPins', {}))
     case 'addPrefix':
@@ -150,13 +185,14 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           title: t('prefixTitle'),
           label: t('prefixLabel'),
           value: '',
-          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] }, d?.selection)),
+          // With the circuit from when the sheet opened, because the part numbers belong to it.
+          onSubmit: (prefix) => void run(edit('edit.prefix', { prefix, add: true, elements: d?.selection.elements ?? [] }, undefined, d)),
         },
       })
-    case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }, d?.selection))
+    case 'removePrefix': return void run(edit('edit.prefix', { add: false, elements: d?.selection.elements ?? [] }))
     case 'removePinNumbers': return void run(edit('edit.removePinNumbers', {}))
     case 'restoreFuses': return void run(edit('edit.restoreFuses', {}))
-    case 'pinWizard': return st.set({ pinWizard: 1 })
+    case 'pinWizard': return st.set({ pinWizard: { next: 1 } })
     case 'powerSupply':
       if (!d) return
       return run(core<{ text: string }>('edit.powerSupply', { docId: d.id }).then((r) => beginPaste(r.text)))
@@ -166,7 +202,8 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
     case 'inputsToDefault':
       if (!d?.sim) return
       return run(
-        core<Snapshot>('sim.inputsToDefault', { docId: d.id }).then((s) => {
+        trackEdit(d.id, async () => {
+          const s = await core<Snapshot>('sim.inputsToDefault', { docId: d.id })
           st.setDoc(d.id, () => ({ sim: null }))
           applySnapshot(s)
           toast(t('inputsDefaultDone'))
@@ -192,7 +229,7 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
       if (!d) return
       return run(core<{ value: number }>('analyse.speed', { docId: d.id }).then((r) => toast(t('speedResult', (r.value / 1000).toFixed(1)))))
     case 'fsm': return run(openMachine(null))
-    case 'tableEditor': return st.set({ analysisOpen: 'new' })
+    case 'tableEditor': return run(openTableSheet('new'))
     case 'openClassic':
       if (!d) return
       return run(core('classic.open', { mode: 'main', ...(d.snapshot.file ? { path: d.snapshot.file } : {}) }).then(() => toast(t('classicOpened'))))
@@ -298,7 +335,7 @@ export function installShortcuts(): () => void {
       if (d?.view && !d.sim) {
         e.preventDefault()
         const i = Number(e.code.slice(5))
-        run(edit('view.set', { index: i, ...d.view }, d.selection).then(() => toast(t('viewStored', i))))
+        run(edit('view.set', { index: i, ...d.view }).then(() => toast(t('viewStored', i))))
       }
       return
     }

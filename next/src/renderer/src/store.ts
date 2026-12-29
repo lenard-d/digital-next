@@ -16,6 +16,8 @@ export type Selection = { elements: number[]; wires: number[] }
 export const EMPTY_SEL: Selection = { elements: [], wires: [] }
 
 export type SimState = {
+  /** Number of this run. A new start gets a new one, so nothing from an earlier run acts on it. */
+  run: number
   micro: boolean
   running: boolean
   canStep: boolean
@@ -42,6 +44,8 @@ export type DocState = {
   error: { message: string; elements: number[]; wires: number[] } | null
   tests: TestResults | null
   library: LibNode | null
+  /** The core crashed and does not have this circuit yet; see recovery.ts. */
+  lost?: boolean
 }
 
 /** A state machine (.fsm) open in its own tab. Its tab id is negative, so it never equals a circuit's docId. */
@@ -52,6 +56,8 @@ export type MachineTab = {
   view: MachineView
   /** Fit the view to the diagram when the editor is laid out next (after opening a file, or ⌘0). */
   fit?: boolean
+  /** As in DocState. */
+  lost?: boolean
 }
 
 export type PanelTab = 'tests' | 'values' | 'io' | 'displays'
@@ -64,6 +70,8 @@ type Store = {
   /** Tab ids (circuit docIds and machine ids) in the order of the tab bar. */
   tabOrder: number[]
   activeId: number | null
+  /** Tabs that are about to close. They take no new edits and no typed text; see tabEdits.ts. */
+  closingTabs: ReadonlySet<number>
   paletteOpen: boolean
   inspectorOpen: boolean
   panelOpen: boolean
@@ -72,19 +80,21 @@ type Store = {
   commandOpen: boolean
   /** Truth table sheet: of the current circuit, a new table, or with the expression field focused. */
   analysisOpen: 'circuit' | 'new' | 'expression' | 'table' | null
+  /** Number of the open sheet. Each one has its own table; see analysis/tableSheet.ts. */
+  analysisSession: number
   /** Table shown when analysisOpen is 'table', for example from a state machine or a .tru file. */
   analysisTable: (TruthTableResult & { tableId: number }) | null
   shortcutsOpen: boolean
   statsOpen: boolean
   showGrid: boolean
-  /** A one-line question in a sheet, for example the prefix to add. */
-  prompt: { title: string; label: string; value: string; onSubmit: (v: string) => void } | null
+  /** A one-line question in a sheet, for example the prefix to add. The sheet stays open if onSubmit resolves to false. */
+  prompt: { title: string; label: string; value: string; onSubmit: (v: string) => void | Promise<boolean> } | null
   orderKind: 'inputs' | 'outputs' | 'measurements' | null
-  /** Next pin number while the pin numbering mode is active. */
-  pinWizard: number | null
+  /** Next pin number while the pin numbering mode is active. Each click makes a new object; see numberPin(). */
+  pinWizard: { next: number } | null
   fixtureRows: number
-  /** RAM element shown in the memory view while the simulation runs. */
-  memoryOf: number | null
+  /** RAM element shown in the memory view, and the simulation run that it belongs to. */
+  memoryOf: { run: number; element: number } | null
   folderTests: { folder: string; files: FolderTestFile[] | null } | null
   helpFor: string | null
   toasts: Toast[]
@@ -109,6 +119,7 @@ export const useStore = create<Store>((set) => ({
   machines: [],
   tabOrder: [],
   activeId: null,
+  closingTabs: new Set(),
   paletteOpen: true,
   inspectorOpen: true,
   panelOpen: false,
@@ -116,6 +127,7 @@ export const useStore = create<Store>((set) => ({
   presentation: false,
   commandOpen: false,
   analysisOpen: null,
+  analysisSession: 0,
   analysisTable: null,
   shortcutsOpen: false,
   statsOpen: false,
@@ -180,6 +192,11 @@ export function useActiveDoc(): DocState | undefined {
   return useStore((s) => s.docs.find((d) => d.id === s.activeId))
 }
 
+/** Fields belong to the active tab. */
+export const activeTabCloses = (s: Pick<Store, 'activeId' | 'closingTabs'>): boolean => s.activeId !== null && s.closingTabs.has(s.activeId)
+
+let nextRun = 1
+
 /** Applies a simulation frame to the document. */
 export function applyFrame(f: SimFrame): void {
   const st = useStore.getState()
@@ -195,6 +212,7 @@ export function applyFrame(f: SimFrame): void {
   const wires = f.wires ?? prev?.wires ?? doc.snapshot.wires
   st.setDoc(f.docId, () => ({
     sim: {
+      run: prev?.run ?? nextRun++,
       micro: f.micro,
       running: f.running,
       canStep: f.canStep,
@@ -230,10 +248,14 @@ export function isAutoSaveFile(file: string | null, examplesFolder: string | nul
 
 const caseInsensitiveFs = /mac|win/i.test(globalThis.navigator?.platform ?? '')
 
+/** True if the file belongs to the user and not to the bundled examples. */
+export function isOwnFile(file: string | null): file is string {
+  return isAutoSaveFile(file, useStore.getState().examplesFolder, caseInsensitiveFs)
+}
+
 /** True if auto save is on and may write this file. */
 export function autoSaves(file: string | null): boolean {
-  const { autoSave, examplesFolder } = useStore.getState()
-  return autoSave && isAutoSaveFile(file, examplesFolder, caseInsensitiveFs)
+  return useStore.getState().autoSave && isOwnFile(file)
 }
 
 let toastId = 1
