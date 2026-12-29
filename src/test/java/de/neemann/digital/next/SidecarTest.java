@@ -59,6 +59,26 @@ public class SidecarTest extends TestCase {
     }
 
     /**
+     * A new circuit can use the circuits of the given folder before it has a file, and after the
+     * first save its own file is a part of that folder too.
+     */
+    public void testNewCircuitUsesFolder() throws Exception {
+        File dir = Files.createTempDirectory("dn-folder").toFile();
+        int half = call("doc.new", p()).getInt("docId");
+        call("doc.insertElement", p("docId", half, "name", "In", "x", 0, "y", 0, "attrs", new JSONObject().put("Label", "A")));
+        call("doc.save", p("docId", half, "path", new File(dir, "half.dig").getPath()));
+
+        int full = call("doc.new", p("folder", dir.getPath() + File.separator)).getInt("docId");
+        assertTrue(call("lib.tree", p("docId", full)).toString().contains("half.dig"));
+        call("doc.insertElement", p("docId", full, "name", "half.dig", "x", 0, "y", 0));
+        call("doc.save", p("docId", full, "path", new File(dir, "full.dig").getPath()));
+        assertTrue(call("lib.tree", p("docId", full)).toString().contains("full.dig"));
+
+        int plain = call("doc.new", p()).getInt("docId");
+        assertFalse(call("lib.tree", p("docId", plain)).toString().contains("half.dig"));
+    }
+
+    /**
      * Auto save sends "ifUnchanged": a file changed or deleted by another program is not
      * overwritten. A manual save still overwrites it. No temporary file stays behind.
      */

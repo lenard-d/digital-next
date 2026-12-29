@@ -315,7 +315,9 @@ export function Canvas({ doc }: { doc: DocState }): React.JSX.Element {
             // A branch leaves its wire at a right angle, so it does not run along the wire.
             const w = g.wire !== undefined ? wires[g.wire] : null
             const lockDir = !!w && (w.x1 === w.x2 || w.y1 === w.y2)
-            setGesture({ type: 'wire', points: [g.onPin], end: snapPt(p), horizontalFirst: w ? w.x1 === w.x2 : true, chained: false, lockDir })
+            // A fast movement leaves the pin's grid point at once, so its direction counts already.
+            const horizontalFirst = w ? w.x1 === w.x2 : Math.abs(sx - g.sx) >= Math.abs(sy - g.sy)
+            setGesture({ type: 'wire', points: [g.onPin], end: snapPt(p), horizontalFirst, chained: false, lockDir })
           }
           else setGesture({ type: 'move', start: g.world, dx: 0, dy: 0 })
         }
