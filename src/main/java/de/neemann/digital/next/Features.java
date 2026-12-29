@@ -8,6 +8,7 @@ package de.neemann.digital.next;
 import de.neemann.digital.analyse.ModelAnalyser;
 import de.neemann.digital.analyse.SubstituteLibrary;
 import de.neemann.digital.analyse.TruthTable;
+import de.neemann.digital.analyse.expression.ComplexityVisitor;
 import de.neemann.digital.analyse.expression.Expression;
 import de.neemann.digital.analyse.expression.Variable;
 import de.neemann.digital.analyse.expression.format.FormatToExpression;
@@ -53,6 +54,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -326,13 +328,24 @@ public final class Features {
             return o;
         }
         FormatToExpression fmt = FormatToExpression.getDefaultFormat();
+        int n = tt.getVars().size();
+        // An output can have several solutions. Circuits and K-maps use the first one.
+        HashMap<String, Integer> firstSize = new HashMap<>();
         for (ExpressionListenerStore.Result r : store.getResults()) {
-            exprs.put(new JSONObject().put(NAME, r.getName()).put("expr", fmt.format(r.getExpression())));
-            int n = tt.getVars().size();
-            if (n >= 2 && n <= 4 && kmaps.length() < tt.getResultCount())
+            int size = sizeOf(r.getExpression());
+            Integer first = firstSize.putIfAbsent(r.getName(), size);
+            if (first == null && n >= 2 && n <= 4)
                 kmaps.put(kmap(tt, r.getName(), r.getExpression()));
+            // Digital can add a larger solution after a smaller one.
+            if (first == null || size <= first)
+                exprs.put(new JSONObject().put(NAME, r.getName()).put("expr", fmt.format(r.getExpression())));
         }
         return o;
+    }
+
+    /** The size by which Digital compares solutions. */
+    private static int sizeOf(Expression e) {
+        return e.traverse(new ComplexityVisitor()).getComplexity();
     }
 
     private static JSONObject kmap(TruthTable tt, String output, Expression expr) {
