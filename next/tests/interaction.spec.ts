@@ -259,6 +259,27 @@ test('state machine: export the diagram as an SVG file for paper', async () => {
   await quit(app)
 })
 
+test('state machine: a name typed right before the export is in the file', async () => {
+  const { app, win } = await launch()
+  await command(app, 'openPath', require('node:path').resolve(__dirname, '../../src/main/fsm/rotDecoderMealy.fsm'))
+  const path = require('node:path').join(require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'dn-fsm-')), 'typed.svg')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, path)
+  await win.locator('.fsm-state').first().click()
+  const name = win.locator('.fsm-props input').first()
+  await name.fill('Bereit')
+  await expect(name).toBeFocused()
+  await command(app, 'exportSvg')
+  await expect(win.locator('.toast')).toContainText('typed.svg')
+  expect(require('node:fs').readFileSync(path, 'utf8')).toContain('>Bereit</text>')
+  await expect(win.locator('.fsm-name').first()).toHaveText('Bereit')
+  // one edit, so one undo brings the old name back
+  await command(app, 'undo')
+  await expect(win.locator('.fsm-name').first()).not.toHaveText('Bereit')
+  await quit(app)
+})
+
 test('state machine files open in their own tabs next to circuits', async () => {
   const { app, win } = await launch()
   await command(app, 'new')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fsmSvg, placeLabels, wrap } from './svg'
+import { fitName, fsmSvg, placeLabels, wrap } from './svg'
 
 const state = (x: number, y: number, name = 'S', values = '') => ({ name, number: 0, values, initial: false, defaultDC: false, x, y, r: 70 })
 const trans = (from: number, to: number, x: number, y: number, condition: string, values = '') => ({ from, to, condition, values, x, y })
@@ -41,5 +41,27 @@ describe('state diagram as SVG', () => {
   it('wraps at spaces and keeps every word', () => {
     expect(wrap('A & !B | C', 6)).toEqual(['A & !B', '| C'])
     expect(wrap('Donaudampfschiff ab', 6)).toEqual(['Donaudampfschiff', 'ab'])
+  })
+
+  it('makes a long name smaller, then breaks a word, and keeps all of it', () => {
+    expect(fitName({ name: 'Warten', r: 70 })).toEqual({ lines: ['Warten'], size: 17, cut: false })
+    for (const name of ['Warten auf Freigabe', 'Donaudampfschifffahrtsgesellschaft', 'Tür öffnen und auf die Bestätigung warten']) {
+      const { lines, size, cut } = fitName({ name, r: 70 })
+      expect(cut).toBe(false)
+      expect(size).toBeGreaterThanOrEqual(11)
+      expect(lines.join('').replace(/ /g, '')).toBe(name.replace(/ /g, ''))
+    }
+  })
+
+  it('cuts a name that is too long to read, inside the circle, and keeps the full name as a title', () => {
+    for (const name of ['A'.repeat(300), 'Warten & prüfen '.repeat(20).trim()]) {
+      const svg = fsmSvg({ states: [state(0, 0, name)], transitions: [] }, '')
+      const lines = [...svg.matchAll(/<text x="0" y="([^"]+)" font-size="(\d+)"[^>]*>([^<]+)<\/text>/g)]
+      expect(lines.at(-2)![3]).toMatch(/…$/)
+      expect(lines.at(-1)![3]).toBe('0')
+      expect(lines.every((m) => Math.abs(Number(m[1])) < 65 && Number(m[2]) >= 11)).toBe(true)
+      expect(svg).toContain(`<title>${name.replace(/&/g, '&amp;')}</title>`)
+    }
+    expect(fitName({ name: 'Zustand', r: 5 }).lines).toEqual(['…'])
   })
 })

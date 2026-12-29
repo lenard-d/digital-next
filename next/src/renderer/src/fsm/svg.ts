@@ -40,15 +40,62 @@ export function wrap(text: string, max: number): string[] {
   return lines
 }
 
-/** Name of a state in lines and a font size that fit into its circle. A word that is still too long continues on the next line. */
-function fitName(s: FsmState): { lines: string[]; size: number } {
-  const width = s.r * 1.7
-  for (let size = 17; ; size--) {
-    const max = Math.floor(width / (size * 0.61))
-    const lines = wrap(s.name, max)
-    if (size <= 11) return { lines: lines.flatMap((l) => l.match(new RegExp(`.{1,${max}}`, 'gu')) ?? [l]), size }
-    if (lines.length * size * 1.2 <= s.r && lines.every((l) => textWidth(l, size) <= width)) return { lines, size }
+/** Estimated width of a bold name in Helvetica or Arial; capitals are wider than small letters. */
+const nameWidth = (s: string, size: number): number =>
+  [...s].reduce((w, c) => w + (c > '\u2e80' ? 1 : /[MWmw@%]/.test(c) ? 0.92 : /[\p{Lu}&]/u.test(c) ? 0.74 : /[iljI.,:;!|' ()[\]]/.test(c) ? 0.34 : 0.6), 0) * size
+
+/** Smallest font size of a name that is still easy to read on paper. */
+const MIN_NAME = 11
+/** Height of the number below the name. */
+const NUMBER = 16
+
+/** Fills lines of the given widths with the text. Returns the lines and the text that is left over. */
+function fill(text: string, widths: number[], size: number, breakWords: boolean): { lines: string[]; rest: string } {
+  const lines: string[] = []
+  let rest = text
+  for (const width of widths) {
+    if (!rest) break
+    const chars = [...rest]
+    let end = chars.length
+    while (end > 0 && nameWidth(chars.slice(0, end).join(''), size) > width) end--
+    if (end < chars.length) {
+      const space = chars.lastIndexOf(' ', end)
+      if (space > 0) end = space
+      else if (!breakWords) break
+    }
+    lines.push(chars.slice(0, end).join(''))
+    rest = chars.slice(end).join('').trimStart()
   }
+  return { lines, rest }
+}
+
+/**
+ * Name of a state in lines and a font size that fit into its circle together with the number.
+ * Order: a smaller font, then a break inside a long word, then a cut with "…".
+ */
+export function fitName(s: Pick<FsmState, 'name' | 'r'>): { lines: string[]; size: number; cut: boolean } {
+  const name = s.name.trim().replace(/\s+/g, ' ')
+  const r = s.r - 5
+  // widths of the circle at each of count lines
+  const widths = (count: number, size: number): number[] => {
+    const top = -(count * size * 1.2 + NUMBER) / 2
+    return Array.from({ length: count }, (_, i) => {
+      const y = Math.max(Math.abs(top + size * 1.2 * i), Math.abs(top + size * 1.2 * (i + 1)))
+      return 2 * Math.sqrt(Math.max(0, r * r - y * y))
+    })
+  }
+  const most = (size: number): number => Math.max(1, Math.floor((s.r * 1.5 - NUMBER) / (size * 1.2)))
+  for (const breakWords of [false, true])
+    for (let size = breakWords ? MIN_NAME : 17; size >= MIN_NAME; size--)
+      for (let count = 1; count <= most(size); count++) {
+        const { lines, rest } = fill(name, widths(count, size), size, breakWords)
+        if (!rest) return { lines, size, cut: false }
+      }
+  const room = widths(most(MIN_NAME), MIN_NAME)
+  const { lines } = fill(name, room, MIN_NAME, true)
+  const last = [...(lines.pop() ?? '')]
+  while (last.length && nameWidth(last.join('') + '…', MIN_NAME) > room[lines.length]) last.pop()
+  return { lines: [...lines, last.join('').trimEnd() + '…'], size: MIN_NAME, cut: true }
 }
 
 const overlap = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
@@ -129,11 +176,6 @@ export function fsmSvg(fsm: Pick<Fsm, 'states' | 'transitions'>, title: string):
   const boxes: Box[] = [
     ...labels.map((l) => l.box),
     ...states.map((s) => ({ x0: s.x - s.r, y0: s.y - s.r, x1: s.x + s.r, y1: s.y + s.r })),
-    // a single word can be wider than its state
-    ...names.map(({ s, lines, size }) => {
-      const w = Math.max(...lines.map((l) => textWidth(l, size))) / 2
-      return { x0: s.x - w, y0: s.y, x1: s.x + w, y1: s.y }
-    }),
     ...[...starts.flat(), ...curves.flatMap((c) => samples(c, 20))].map((p) => ({ x0: p.x, y0: p.y, x1: p.x, y1: p.y })),
   ]
   const x0 = Math.min(...boxes.map((b) => b.x0)) - MARGIN
@@ -157,11 +199,14 @@ export function fsmSvg(fsm: Pick<Fsm, 'states' | 'transitions'>, title: string):
     ...labels.map(({ box: b }) => `<rect x="${n(b.x0)}" y="${n(b.y0)}" width="${n(b.x1 - b.x0)}" height="${n(b.y1 - b.y0)}" fill="#ffffff"/>`),
     ...states.map((s) => `<circle cx="${n(s.x)}" cy="${n(s.y)}" r="${n(s.r)}" fill="#ffffff" stroke="#000000" stroke-width="2.5"/>`),
     `<g fill="#000000" text-anchor="middle" font-family="${SANS}">`,
-    ...names.flatMap(({ s, lines, size }) => {
+    ...names.flatMap(({ s, lines, size, cut }) => {
       // name and number together are centered in the circle
-      const top = s.y - (lines.length * size * 1.2 + 16) / 2
+      const top = s.y - (lines.length * size * 1.2 + NUMBER) / 2
       return [
+        // viewers show the full name when the mouse is over a cut one
+        cut && `<g><title>${escapeXml(s.name)}</title>`,
         ...lines.map((l, i) => text(s.x, top + size * (1 + 1.2 * i), size, l, ' font-weight="bold"')),
+        cut && '</g>',
         text(s.x, top + lines.length * size * 1.2 + 13, 13, String(s.number)),
       ]
     }),

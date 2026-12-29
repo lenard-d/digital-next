@@ -1,6 +1,7 @@
 import { core, dn } from './api'
 import { activeDoc, activeMachine, toast, type MachineTab } from './store'
 import { machineTitle } from './fsm/machines'
+import type { Fsm } from './protocol'
 import { fsmSvg } from './fsm/svg'
 import { t } from '../../shared/i18n'
 
@@ -28,10 +29,15 @@ export async function exportImage(kind: 'svg' | 'png' | 'pngLarge'): Promise<voi
 /** Exports the state diagram as an SVG image for paper. */
 async function exportMachine(m: MachineTab): Promise<void> {
   if (!m.fsm.states.length) return toast(t('fsmEmptyTitle'), 'error')
+  // A menu command can leave the last edit in the focused field.
+  document.querySelector<HTMLInputElement>('.fsm-editor input:focus')?.blur()
   const name = machineTitle(m).replace(/\.fsm$/i, '')
   const path = (await dn.saveDialog({ defaultPath: `${name}.svg`, filters: [{ name: 'SVG', extensions: ['svg'] }] })) as string | null
   if (!path) return
-  await core('fsm.export', { path, svg: fsmSvg(m.fsm, name) })
+  // Read after queued edits, even if the tab still shows the previous answer.
+  const current = await core<Fsm>('fsm.describe', { fsmId: m.fsm.fsmId })
+  if (!current.states.length) return toast(t('fsmEmptyTitle'), 'error')
+  await core('fsm.export', { path, svg: fsmSvg(current, name) })
   toast(t('exported', path.split(/[\\/]/).pop()!))
 }
 

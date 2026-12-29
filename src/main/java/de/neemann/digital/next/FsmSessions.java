@@ -128,6 +128,7 @@ public final class FsmSessions {
             }
             return f.describe(p.getInt(ID));
         });
+        handlers.put("fsm.describe", p -> f.describe(p.getInt(ID)));
         // The interface draws the diagram; the file is written like all others.
         handlers.put("fsm.export", p -> {
             byte[] svg = p.getString("svg").getBytes(StandardCharsets.UTF_8);
