@@ -175,6 +175,8 @@ export function AnalysisView({ doc, mode }: { doc: DocState | undefined; mode: S
                 </button>
                 <button type="button" onClick={() => create('nand')}>{t('createCircuitNand')}</button>
                 <button type="button" onClick={() => create('nor')}>{t('createCircuitNor')}</button>
+                <button type="button" onClick={() => create('nandTwo')} title={t('createCircuitGateTwoHint')}>{t('createCircuitNandTwo')}</button>
+                <button type="button" onClick={() => create('norTwo')} title={t('createCircuitGateTwoHint')}>{t('createCircuitNorTwo')}</button>
                 <button type="button" onClick={() => create('two')}>{t('createCircuitTwoInput')}</button>
                 <button type="button" onClick={() => create('three')}>{t('createCircuitThreeInput')}</button>
                 <button type="button" onClick={() => create('jk')} title={t('createCircuitJKHint')}>{t('createCircuitJK')}</button>

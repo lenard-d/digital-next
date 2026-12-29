@@ -438,7 +438,7 @@ public final class Features {
      *
      * @param tt           the table
      * @param shapeFactory the shape factory
-     * @param mode         normal, nand, nor or two
+     * @param mode         normal, nand, nor, nandTwo, norTwo, two, three, jk or lut
      * @return the circuit
      * @throws Exception Exception
      */
@@ -452,6 +452,12 @@ public final class Features {
                 break;
             case "nor":
                 mods = new ExpressionModifier[]{new NOr()};
+                break;
+            case "nandTwo":
+                mods = new ExpressionModifier[]{new NInputs(2), new NAnd()};
+                break;
+            case "norTwo":
+                mods = new ExpressionModifier[]{new NInputs(2), new NOr()};
                 break;
             case "two":
                 mods = new ExpressionModifier[]{new NInputs(2)};

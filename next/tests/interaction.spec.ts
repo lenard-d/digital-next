@@ -95,6 +95,20 @@ test('truth table: type outputs, see the expression, create the circuit', async 
   await quit(app)
 })
 
+test('truth table: create a circuit from one kind of gate with two inputs', async () => {
+  const { app, win } = await launch()
+  await command(app, 'tableEditor')
+  // Y = 1 only for A = B = C = 1: one gate with three inputs without the limit
+  await win.locator('.analysis tbody tr').nth(7).locator('td.cell').click()
+  await expect(win.locator('.analysis .expr')).toContainText('∧')
+  await win.screenshot({ path: 'test-results/two-input-gates.png' })
+  await win.locator('.analysis .create-row button', { hasText: /NAND.*2|NAND.*two/ }).click()
+  await expect(win.locator('.analysis')).toHaveCount(0)
+  const gates = (await doc(win)).snapshot.elements.map((e) => e.name).filter((n) => !['In', 'Out', 'Not'].includes(n))
+  expect(gates).toEqual(['NAnd', 'NAnd'])
+  await quit(app)
+})
+
 test('keys in an open sheet do not reach the circuit behind it', async () => {
   const { app, win } = await launch()
   await command(app, 'new')
