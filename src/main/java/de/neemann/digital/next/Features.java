@@ -434,6 +434,19 @@ public final class Features {
     }
 
     /**
+     * Creates a circuit with the gate symbols chosen in the settings
+     *
+     * @param tt   the table
+     * @param mode see {@link #synthesize(TruthTable, de.neemann.digital.draw.shapes.ShapeFactory, String)}
+     * @return the circuit
+     * @throws Exception Exception
+     */
+    static Circuit synthesize(TruthTable tt, String mode) throws Exception {
+        boolean ieee = Settings.getInstance().get(Keys.SETTINGS_IEEE_SHAPES);
+        return synthesize(tt, new de.neemann.digital.draw.shapes.ShapeFactory(new ElementLibrary(), ieee), mode);
+    }
+
+    /**
      * Creates a circuit from a truth table, like Digital's "Create circuit" menu
      *
      * @param tt           the table

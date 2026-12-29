@@ -16,10 +16,8 @@ import de.neemann.digital.analyse.expression.Variable;
 import de.neemann.digital.analyse.expression.NamedExpression;
 import de.neemann.digital.analyse.parser.Parser;
 import de.neemann.digital.builder.circuit.CircuitBuilder;
-import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.draw.library.ElementLibrary;
 import de.neemann.digital.draw.shapes.ShapeFactory;
-import de.neemann.digital.gui.Settings;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -38,7 +36,7 @@ public final class Tables {
     private static final int MAX_INPUTS = 10;
 
     private final HashMap<Integer, TruthTable> tables = new HashMap<>();
-    private final ShapeFactory shapeFactory = new ShapeFactory(new ElementLibrary(), Settings.getInstance().get(Keys.SETTINGS_IEEE_SHAPES));
+    private final ShapeFactory shapeFactory = new ShapeFactory(new ElementLibrary());
     private int nextId = 1;
 
     /**
@@ -138,7 +136,7 @@ public final class Tables {
         });
         handlers.put("table.open", p -> t.add(TruthTable.readFromFile(new File(p.getString("path")))));
         handlers.put("table.createCircuit", p ->
-                sidecar.addDocument(Features.synthesize(t.get(p), t.shapeFactory, p.optString("mode", "normal")), null));
+                sidecar.addDocument(Features.synthesize(t.get(p), p.optString("mode", "normal")), null));
         handlers.put("table.close", p -> {
             t.tables.remove(p.getInt(TABLE_ID));
             return null;
