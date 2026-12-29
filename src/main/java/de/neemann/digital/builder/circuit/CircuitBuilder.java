@@ -12,6 +12,7 @@ import de.neemann.digital.analyse.expression.Not;
 import de.neemann.digital.builder.BuilderException;
 import de.neemann.digital.builder.BuilderInterface;
 import de.neemann.digital.core.basic.*;
+import de.neemann.digital.core.element.ElementTypeDescription;
 import de.neemann.digital.core.element.Keys;
 import de.neemann.digital.core.element.Rotation;
 import de.neemann.digital.core.flipflops.FlipflopD;
@@ -64,6 +65,7 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
     private int lutNumber;
     private boolean resolveLocalVars;
     private boolean wideShapes;
+    private ElementTypeDescription inverterGate;
 
 
     /**
@@ -141,6 +143,22 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
     public CircuitBuilder setWideShapes(boolean wideShapes) {
         this.wideShapes = wideShapes;
         return this;
+    }
+
+    /**
+     * Sets the gate to use instead of a Not gate. Both inputs of the gate are connected to
+     * the signal to invert.
+     *
+     * @param inverterGate the description of the NAnd or NOr gate, null to use Not gates
+     * @return this for chained calls
+     */
+    public CircuitBuilder setInverterGate(ElementTypeDescription inverterGate) {
+        this.inverterGate = inverterGate;
+        return this;
+    }
+
+    private FragmentVisualElement createInverterGate() {
+        return new FragmentVisualElement(inverterGate, 2, shapeFactory).setAttr(Keys.WIDE_SHAPE, wideShapes);
     }
 
     /**
@@ -362,6 +380,8 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
                         new FragmentVisualElement(XNOr.DESCRIPTION, frags.size(), shapeFactory)
                                 .setAttr(Keys.WIDE_SHAPE, wideShapes));
             }
+            if (inverterGate != null)
+                return new FragmentExpression(createBasicFragment(n.getExpression()), new FragmentSameInValue(createInverterGate()));
             return new FragmentExpression(createBasicFragment(n.getExpression()), new FragmentVisualElement(de.neemann.digital.core.basic.Not.DESCRIPTION, shapeFactory));
         } else if (isVar(expression)) {
             FragmentVariable fragmentVariable = new FragmentVariable((Variable) expression, false);
@@ -385,7 +405,15 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
 
     private void createInputBus(Collection<Variable> inputs, Circuit circuit) {
         HashMap<String, Integer> varPos = new HashMap<>();
-        int dx = -(inputs.size() * 3 - 1) * SIZE;
+        // an inverter made of a NAnd or NOr gate is wider than a Not gate
+        final int invertOffset = inverterGate == null ? SIZE : SIZE * 2;
+        int dx = inverterGate == null ? -(inputs.size() * 3 - 1) * SIZE : -inputs.size() * busDistance();
+        int yInput = -SIZE * 5;
+        if (inverterGate != null) {
+            FragmentVisualElement gate = createInverterGate();
+            gate.setPos(new Vector(0, 0));
+            yInput = -SIZE * 3 - gate.getOutputs().get(0).x;
+        }
         pos -= SIZE;
         for (Variable v : inputs) {
             VisualElement visualElement;
@@ -410,12 +438,23 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
                     circuit.add(ve);
                 }
             }
-            visualElement.setPos(new Vector(dx, -SIZE * 5));
+            visualElement.setPos(new Vector(dx, yInput));
             circuit.add(visualElement);
 
-            circuit.add(new Wire(new Vector(dx, -SIZE * 5), new Vector(dx, pos)));
+            circuit.add(new Wire(new Vector(dx, yInput), new Vector(dx, pos)));
 
-            if (isNotNeeded(v.getIdentifier())) {
+            if (isNotNeeded(v.getIdentifier()) && inverterGate != null) {
+                final int yGate = yInput + SIZE * 2;
+                VisualElement gate = createInverterGate().getVisualElement();
+                gate.getElementAttributes().set(Keys.ROTATE, new Rotation(3));
+                gate.setPos(new Vector(dx + SIZE * 3, yGate));
+                circuit.add(gate);
+
+                circuit.add(new Wire(new Vector(dx, yGate - SIZE), new Vector(dx + SIZE * 3, yGate - SIZE)));
+                circuit.add(new Wire(new Vector(dx + SIZE, yGate - SIZE), new Vector(dx + SIZE, yGate)));
+                circuit.add(new Wire(new Vector(dx + SIZE * 3, yGate - SIZE), new Vector(dx + SIZE * 3, yGate)));
+                circuit.add(new Wire(new Vector(dx + invertOffset, -SIZE), new Vector(dx + invertOffset, pos)));
+            } else if (isNotNeeded(v.getIdentifier())) {
                 visualElement = new VisualElement(de.neemann.digital.core.basic.Not.DESCRIPTION.getName()).setShapeFactory(shapeFactory);
                 visualElement.getElementAttributes()
                         .set(Keys.ROTATE, new Rotation(3));
@@ -428,15 +467,22 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
             }
 
             varPos.put(v.getIdentifier(), dx);
-            dx += SIZE * 3;
+            dx += busDistance();
         }
 
         for (FragmentVariable f : fragmentVariables) {
             Vector p = f.getCircuitPos();
             int in = varPos.get(f.getVariable().getIdentifier());
-            if (f.isInvert()) in += SIZE;
+            if (f.isInvert()) in += invertOffset;
             circuit.add(new Wire(p, new Vector(in, p.y)));
         }
+    }
+
+    /**
+     * @return the distance between the vertical wires of two input variables
+     */
+    private int busDistance() {
+        return inverterGate == null ? SIZE * 3 : SIZE * 4;
     }
 
     private boolean isNotNeeded(String identifier) {
@@ -504,7 +550,7 @@ public class CircuitBuilder implements BuilderInterface<CircuitBuilder> {
             variables = order(variables, sequentialVars);
 
         if (mai != null)
-            checkForInputBus(variables, -SIZE * 5 - variables.size() * SIZE * 3, circuit);
+            checkForInputBus(variables, -SIZE * 5 - variables.size() * busDistance(), circuit);
 
         createInputBus(variables, circuit);
 
