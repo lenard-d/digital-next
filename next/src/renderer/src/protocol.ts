@@ -29,6 +29,8 @@ export type WireInfo = { x1: number; y1: number; x2: number; y2: number; k: stri
 export type Snapshot = {
   docId: number
   version: number
+  /** Like version, but a save in the same folder does not change it. */
+  revision: number
   file: string | null
   modified: boolean
   canUndo: boolean
@@ -60,6 +62,7 @@ export type SimFrame = {
   signals?: { names: string[]; bits: number[] }
   /** Values recorded since the last frame, one row per step. */
   rows?: string[][]
+  drawings?: Drawing[]
   /** Text of Terminal components and pending keys of Keyboard components. */
   io?: IoDevice[]
   /** Pictures written while a GIF recording runs. */
@@ -169,3 +172,5 @@ export type Fsm = {
   states: FsmState[]
   transitions: FsmTransition[]
 }
+
+export type Drawing = { svg: string; registers: [string, string][] } | 'clock' | 'device' | 'floating' | 'size' | 'fast' | 'expired'

@@ -103,6 +103,11 @@ public final class Simulation implements StatusInterface {
     private final ArrayList<Signal> signals = new ArrayList<>();
     private final ArrayList<String[]> pendingRows = new ArrayList<>();
     private boolean sentSignals;
+    private RecordedDrawing recording;
+    // At most 4 Mi characters of drawings can wait for the next screen update.
+    private static final int MAX_PENDING_DRAWINGS = 32;
+    private final ArrayList<Object> pendingDrawings = new ArrayList<>();
+    private volatile boolean runningToBreak;
     private final StringBuilder fixture = new StringBuilder();
     private javax.imageio.stream.FileImageOutputStream gifOutput;
     private de.neemann.digital.draw.gif.GifSequenceWriter gifWriter;
@@ -289,17 +294,22 @@ public final class Simulation implements StatusInterface {
                 return a.getName().equals(b);
             }
         }.order(signals);
+        recording = new RecordedDrawing(circuit, modelCreator, realTimeClockRunning);
         model.addObserver(new ModelStateObserverTyped() {
             @Override
             public void handleEvent(ModelEvent event) {
                 ModelEventType t = event.getType();
                 boolean record = micro ? t == ModelEventType.MICROSTEP : t == ModelEventType.STEP || t == ModelEventType.CHECKBURN;
                 if (record || t == ModelEventType.STARTED) {
-                    String[] row = new String[signals.size()];
-                    for (int i = 0; i < row.length; i++)
-                        row[i] = new Value(signals.get(i).getValue()).toString();
-                    synchronized (pendingRows) {
-                        pendingRows.add(row);
+                    synchronized (model) {
+                        String[] row = new String[signals.size()];
+                        for (int i = 0; i < row.length; i++)
+                            row[i] = new Value(signals.get(i).getValue()).toString();
+                        synchronized (pendingRows) {
+                            boolean skip = signals.isEmpty() || runningToBreak || pendingRows.size() >= MAX_PENDING_DRAWINGS;
+                            pendingDrawings.add(skip ? "fast" : recording.capture());
+                            pendingRows.add(row);
+                        }
                     }
                 }
             }
@@ -523,7 +533,14 @@ public final class Simulation implements StatusInterface {
         synchronized (highlighted) {
             hl = new HashSet<>(highlighted);
         }
-        JSONObject r = renderer.render(doc, circuit, sync, hl);
+        JSONObject r;
+        if (recording.enabled()) {
+            // The live renderer and the measurement observer share shape display buffers.
+            synchronized (model) {
+                r = renderer.render(doc, circuit, sync, hl);
+            }
+        } else
+            r = renderer.render(doc, circuit, sync, hl);
         JSONObject f = new JSONObject();
         f.put(DOC_ID, doc.getId());
         boolean sendGeometry = full || !sentGeometry;
@@ -578,6 +595,8 @@ public final class Simulation implements StatusInterface {
                 JSONArray rows = new JSONArray();
                 for (String[] row : pendingRows)
                     rows.put(new JSONArray(row));
+                f.put("drawings", new JSONArray(pendingDrawings));
+                pendingDrawings.clear();
                 pendingRows.clear();
                 f.put("rows", rows);
             }
@@ -882,7 +901,13 @@ public final class Simulation implements StatusInterface {
     }
 
     private Object runToBreak() {
-        Model.BreakInfo info = micro ? model.runToBreakMicro() : model.runToBreak();
+        Model.BreakInfo info;
+        runningToBreak = true;
+        try {
+            info = micro ? model.runToBreakMicro() : model.runToBreak();
+        } finally {
+            runningToBreak = false;
+        }
         if (info != null)
             status = Lang.get("stat_clocks", info.getSteps(), info.getLabel());
         dirty = true;
