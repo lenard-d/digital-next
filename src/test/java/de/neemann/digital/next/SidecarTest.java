@@ -322,10 +322,11 @@ public class SidecarTest extends TestCase {
         assertTrue(doc.getJSONArray("elements").length() > 0);
 
         JSONObject c = call("expr.createCircuit", p("text", "Y = A B + !C"));
-        boolean hasY = false;
+        int countY = 0;
         for (int i = 0; i < c.getJSONArray("elements").length(); i++)
-            hasY |= "Y".equals(c.getJSONArray("elements").getJSONObject(i).optString("label"));
-        assertTrue(hasY);
+            if ("Y".equals(c.getJSONArray("elements").getJSONObject(i).optString("label")))
+                countY++;
+        assertEquals("Y is only the output", 1, countY);
     }
 
     public void testSpecialEditFunctions() {
