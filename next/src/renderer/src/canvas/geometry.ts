@@ -139,6 +139,19 @@ export function fitView(box: Box | null, width: number, height: number, pad = 48
   }
 }
 
+const isInside = (b: Box, v: View, width: number, height: number): boolean =>
+  b[0] * v.scale + v.x >= 0 && b[1] * v.scale + v.y >= 0 && b[2] * v.scale + v.x <= width && b[3] * v.scale + v.y <= height
+
+/**
+ * View after the canvas became smaller. A circuit that was fully visible and is now partly hidden
+ * is fitted again, but never larger than before. Any other view stays: the user chose it.
+ */
+export function keepVisible(box: Box | null, v: View, before: { w: number; h: number }, after: { w: number; h: number }): View {
+  if (!box || !isInside(box, v, before.w, before.h) || isInside(box, v, after.w, after.h)) return v
+  const fit = fitView(box, after.w, after.h)
+  return fit.scale > v.scale ? zoomAt(fit, v.scale / fit.scale, after.w / 2, after.h / 2) : fit
+}
+
 /** Zooms around a screen point so the point under the cursor stays still. */
 export function zoomAt(v: View, factor: number, sx: number, sy: number): View {
   const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor))

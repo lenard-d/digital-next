@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyBox, fitView, hitConnector, hitElement, itemsInBox, route, segDist, snap, zoomAt } from './geometry'
+import { bodyBox, fitView, hitConnector, hitElement, itemsInBox, keepVisible, route, segDist, snap, zoomAt } from './geometry'
 import type { ElementInfo, WireInfo } from '../protocol'
 
 const el = (box: [number, number, number, number], tbox = box, pins: ElementInfo['pins'] = []): ElementInfo =>
@@ -50,5 +50,26 @@ describe('geometry', () => {
   it('fits a circuit into the view', () => {
     const v = fitView([0, 0, 200, 100], 600, 400, 0)
     expect(v.scale).toBe(2)
+  })
+})
+
+describe('the view after the panel opens', () => {
+  const before = { w: 800, h: 700 }
+  const after = { w: 800, h: 400 }
+
+  it('fits a circuit that was fully visible, but never larger', () => {
+    const v = { x: 100, y: 100, scale: 1 }
+    const next = keepVisible([0, 0, 200, 500], v, before, after)
+    expect(next.scale).toBeLessThan(1)
+    expect(next.y).toBeGreaterThanOrEqual(0)
+    expect(500 * next.scale + next.y).toBeLessThanOrEqual(400)
+    expect(keepVisible([0, 400, 100, 450], { x: 0, y: 0, scale: 1 }, before, after).scale).toBeCloseTo(1)
+  })
+
+  it('stays if the circuit is still visible, or was cut off before', () => {
+    const v = { x: 0, y: 0, scale: 1 }
+    expect(keepVisible([10, 10, 300, 390], v, before, after)).toBe(v)
+    expect(keepVisible([-50, 10, 300, 600], v, before, after)).toBe(v)
+    expect(keepVisible(null, v, before, after)).toBe(v)
   })
 })
