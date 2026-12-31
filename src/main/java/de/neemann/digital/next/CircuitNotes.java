@@ -7,6 +7,8 @@ package de.neemann.digital.next;
 
 import de.neemann.digital.core.element.Key;
 import de.neemann.digital.draw.elements.Circuit;
+import de.neemann.digital.draw.graphics.GraphicMinMax;
+import de.neemann.digital.draw.graphics.Vector;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -17,6 +19,8 @@ import java.util.Map;
 /** An ordinary string attribute. Digital v0.31 preserves keys it does not display. */
 final class CircuitNotes {
     private static final Key<String> NOTES = new Key<>("DigitalNextNotes", "");
+    /** An arrow belongs to a part if its tip is at most this many pixels away. */
+    private static final int MAX_TIP_DISTANCE = 30;
 
     private CircuitNotes() {
     }
@@ -35,6 +39,44 @@ final class CircuitNotes {
             doc.setText(NOTES, data);
             return sidecar.snapshot(doc);
         });
+    }
+
+    /**
+     * Moves the tips of the note arrows with the parts they point to
+     *
+     * @param circuit the circuit before the parts move
+     * @param moves   the move of each part
+     */
+    static void follow(Circuit circuit, Vector[] moves) {
+        JSONArray notes = read(circuit);
+        if (notes == null)
+            return;
+        boolean changed = false;
+        for (int i = 0; i < notes.length(); i++) {
+            JSONObject tip = notes.getJSONObject(i).optJSONObject("arrow");
+            int part = tip == null ? -1 : partAt(circuit, tip.getInt("x"), tip.getInt("y"));
+            if (part < 0 || moves[part].isZero())
+                continue;
+            tip.put("x", tip.getInt("x") + moves[part].x).put("y", tip.getInt("y") + moves[part].y);
+            changed = true;
+        }
+        if (changed)
+            circuit.getAttributes().set(NOTES, notes.toString());
+    }
+
+    /** @return the index of the closest part, or -1 if the point is not at a part */
+    private static int partAt(Circuit circuit, int x, int y) {
+        int best = -1;
+        int bestDistance = MAX_TIP_DISTANCE;
+        for (int i = 0; i < circuit.getElements().size(); i++) {
+            GraphicMinMax box = circuit.getElements().get(i).getMinMax(true);
+            int distance = Math.max(Math.max(box.getMin().x - x, x - box.getMax().x), Math.max(box.getMin().y - y, y - box.getMax().y));
+            if (Math.max(0, distance) < bestDistance) {
+                bestDistance = Math.max(0, distance);
+                best = i;
+            }
+        }
+        return best;
     }
 
     static JSONArray read(Circuit circuit) {
