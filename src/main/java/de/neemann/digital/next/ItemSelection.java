@@ -68,6 +68,13 @@ public final class ItemSelection {
     }
 
     /**
+     * @return the same parts without the wires
+     */
+    ItemSelection withoutWires() {
+        return new ItemSelection(elements, new int[0]);
+    }
+
+    /**
      * @return true if wires are selected
      */
     boolean hasWires() {

@@ -8,7 +8,7 @@ export type CommandId =
   | 'compareOpened' | 'compareFile'
   | 'new' | 'open' | 'save' | 'saveAs' | 'autoSave' | 'revertToOpened' | 'closeTab'
   | 'exportSvg' | 'exportPng' | 'exportPngLarge' | 'exportVhdl' | 'exportVerilog'
-  | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'rotate' | 'extract'
+  | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'tidy' | 'rotate' | 'extract'
   | 'find' | 'circuitSettings'
   | 'zoomIn' | 'zoomOut' | 'fit' | 'actualSize'
   | 'swapPart'
@@ -81,6 +81,7 @@ export const MENUS: MenuSpec[] = [
       { id: 'delete', label: 'delete', accelerator: 'Backspace', displayOnly: true },
       { id: 'selectAll', label: 'selectAll', accelerator: 'CmdOrCtrl+A', displayOnly: true },
       'separator',
+      { id: 'tidy', label: 'tidy' },
       { id: 'rotate', label: 'rotate', accelerator: 'R', displayOnly: true },
       { id: 'extract', label: 'extract' },
       { id: 'find', label: 'find', accelerator: 'CmdOrCtrl+F' },

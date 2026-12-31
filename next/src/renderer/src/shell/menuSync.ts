@@ -23,6 +23,7 @@ export function useMenuSync(): void {
         exportSvg: has || !!m?.fsm.states.length, exportPng: has, exportPngLarge: has, exportVhdl: has, exportVerilog: has,
         undo: (editable && !!d?.snapshot.canUndo) || !!m?.fsm.canUndo, redo: (editable && !!d?.snapshot.canRedo) || !!m?.fsm.canRedo,
         cut: editable && sel, copy: has && sel, paste: editable, duplicate: editable && sel, delete: editable && sel,
+        tidy: editable && !d?.snapshot.locked,
         selectAll: editable, rotate: editable && (sel || !!useInsert.getState().floating), find: has,
         renameSignal: editable && d.selection.elements.length === 1,
         circuitSettings: editable,

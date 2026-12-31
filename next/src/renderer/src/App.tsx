@@ -190,6 +190,10 @@ function Toolbar({ doc }: { doc: DocState }): React.JSX.Element {
   const sim = doc.sim
   return (
     <div className="toolbar">
+      <button type="button" className="tool" onClick={() => runCommand('tidy')} disabled={!!sim || doc.snapshot.locked}
+        title={t(doc.selection.elements.length || doc.selection.wires.length ? 'tidySelection' : 'tidyAll')}>
+        {t('tidy')}
+      </button>
       <button type="button" className="tool" onClick={() => runCommand('runTests')} disabled={!!sim} title={`${t('runTests')} (⌘T)`}>
         {t('test')}
       </button>

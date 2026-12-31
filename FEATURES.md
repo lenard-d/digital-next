@@ -54,6 +54,8 @@ Zwei Zeilen laufen noch über die Brücke (Toolchain/IDE-Integration, Remote-Por
 
 ## Bearbeiten
 
+**Aufräumen.** Ordnet Bauteile in Reihen und zieht die Leitungen rechtwinklig mit wenigen Kreuzungen und Ecken neu. Es gibt drei Wege: nur Krummes reparieren, krumme Leitungen neu verlegen oder alles in Spalten von links nach rechts anordnen. Das beste Ergebnis gewinnt. Was schon ordentlich ist, bleibt stehen. Ohne Auswahl gilt der Befehl für die ganze Schaltung, sonst nur für die Auswahl. Bauteile bleiben in ihren Rechtecken, Notizen folgen ihrem Bauteil. Digital vergleicht vorher und nachher die Netzliste. Würde sich eine Verbindung ändern oder wird nichts besser, bleibt alles unverändert und eine Meldung nennt den Grund. Einmal Widerrufen stellt das Layout wieder her. Grenze: 1000 Bauteile.
+
 | Funktion | Status | Digital Next |
 |---|---|---|
 | Bauteil einfügen | besser | Palette mit Symbolen und Suche, "Zuletzt verwendet", ⌘K. |

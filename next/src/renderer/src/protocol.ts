@@ -56,6 +56,8 @@ export type Snapshot = {
   locked: boolean
   elements: ElementInfo[]
   wires: WireInfo[]
+  /** Only the reply to doc.tidy: why the circuit stayed as it was. */
+  notTidied?: 'UNCHANGED' | 'LOCKED' | 'TOO_LARGE' | 'MISSING_PART' | 'CONNECTIONS'
 }
 
 /** The core refused a request, because parts were renumbered after the interface chose its indices. */

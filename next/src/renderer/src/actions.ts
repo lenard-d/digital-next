@@ -63,6 +63,20 @@ export async function extractSubcircuit(d: DocState, name: string): Promise<bool
   }
 }
 
+const TIDY_REFUSED = {
+  UNCHANGED: 'tidyUnchanged',
+  LOCKED: 'tidyLocked',
+  TOO_LARGE: 'tidyTooLarge',
+  MISSING_PART: 'tidyMissingPart',
+  CONNECTIONS: 'tidyConnections',
+} as const
+
+/** Arranges the selected parts and wires, or all if nothing is selected. Says why if nothing changes. */
+export async function tidy(d: DocState): Promise<void> {
+  const result = await edit('doc.tidy', { ...d.selection, label: t('tidy') }, undefined, d)
+  if (result?.notTidied) toast(t(TIDY_REFUSED[result.notTidied]))
+}
+
 export async function newDoc(): Promise<void> {
   // As in the original: a new circuit can use the circuits next to the open one.
   const folder = folderOf(activeDoc())

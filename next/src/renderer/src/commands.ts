@@ -2,7 +2,7 @@ import { compareCircuit } from './compare/CompareSheet'
 import { allCommands, type CommandId } from '../../shared/commands'
 import { isPastShown, selectSample } from './panels/values'
 import {
-  accepted, applySnapshot, edit, extractSubcircuit,
+  accepted, applySnapshot, edit, extractSubcircuit, tidy,
   closeDoc, copySelection, deleteSelection, newDoc, nudgeSelection, openDialog, openPath, redo, rotateSelection, run,
   revertToOpened, runTests, save, selectAll, copiedParts, settled, simCall, startSim, stopSim, undo,
 } from './actions'
@@ -154,6 +154,9 @@ export function runCommand(id: CommandId | string, arg?: unknown): void {
           onSubmit: (name) => accepted(extractSubcircuit(d, name)),
         },
       })
+    case 'tidy':
+      if (!d || d.sim || d.snapshot.locked) return
+      return run(tidy(d))
     case 'rotate':
       if (useInsert.getState().floating) return run(rotateFloating())
       return run(rotateSelection())

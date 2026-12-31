@@ -258,6 +258,15 @@ public final class Sidecar {
             d.insertWirePath(list);
             return snapshot(d);
         });
+        handlers.put("doc.tidy", p -> {
+            DocumentSession d = editable(p);
+            try {
+                d.modify(TidyLayout.plan(d.getCircuit(), selection(p), p.getString("label")));
+                return snapshot(d);
+            } catch (TidyLayout.Refused refused) {
+                return snapshot(d).put("notTidied", refused.reason().name());
+            }
+        });
         handlers.put("doc.move", p -> {
             DocumentSession d = editable(p);
             d.moveSelection(selection(p), new Vector(p.optInt("dx"), p.optInt("dy")), p.optInt("rot"));
